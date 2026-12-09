@@ -982,7 +982,7 @@ function desenhar(){
   x2.font='bold 9px monospace';
   x2.fillText('Rebatidas '+rebatidas+'  Vel. '+velocidade().toFixed(1)+'x',240,44);
   if(online){x2.font='bold 8px monospace';x2.textAlign='left';x2.fillStyle='#fff4d6cc';
-    x2.fillText((net.rtt?Math.round(net.rtt)+' ms':'-- ms')+' · '+diag.fps+' fps · '+(net.via==='p2p'?'DIRETO':'servidor'),4,10);
+    x2.fillText((net.rtt?Math.round(net.rtt)+' ms':'-- ms')+' · '+diag.fps+' fps · '+((net.via==='p2p'&&net.rota!=='w')?'DIRETO':'servidor')+(net.rr&&net.rr.d!=null&&net.rr.w!=null?' (D'+Math.round(net.rr.d)+' S'+Math.round(net.rr.w)+')':''),4,10);
     x2.fillText(diag.mps+' dados/s · pausa '+Math.round(diag.gshow)+' ms'+(net.role>0?' · buf '+Math.round(net.delay||0)+' ms':''),4,20);
     x2.textAlign='center'}
   x2.font='bold 14px monospace';
@@ -1141,7 +1141,7 @@ const PREMIOS_RANK=[{top:20,m:100,n:'Top 20'},{top:10,m:250,n:'Top 10'},{top:5,m
 // paga cada marco uma única vez, e só quando o ranking já tem jogadores suficientes (evita 'ser Top 1' sozinho)
 function receberPremiosRank(pos,total){
   if(!Array.isArray(dados.recRank))dados.recRank=[];
-  const novos=PREMIOS_RANK.filter(p=>pos<=p.top&&total>=Math.max(10,p.top*2)&&!dados.recRank.includes(p.top));
+  const novos=PREMIOS_RANK.filter(p=>pos>0&&pos<=p.top&&total>=Math.max(10,p.top*2)&&!dados.recRank.includes(p.top));
   novos.forEach(p=>{dados.recRank.push(p.top);dados.moedas+=p.m});
   return novos;
 }
@@ -1334,7 +1334,7 @@ async function abrirPerfil(alvo){
     +'<div class="pfBarra"><i style="width:'+pctPR(r.pr)+'%;background:'+P.c[0]+'"></i></div>'
     +'<small>'+(nx?'faltam '+(nx.pr-r.pr)+' PR para '+esc(nx.n):'Patente máxima!')+'</small>'
     +'<small>'+esc(sk.nome)+(ar?' · '+esc(ar.nome):'')+'</small></div></div>'
-    +'<div class="pfGrade">'+[['PR',r.pr],['Ranking','#'+r.pos+'/'+r.total],['Partidas',r.jogos],['Vitórias',r.vit],['Derrotas',der],['Aproveit.',ap],['Melhor PR',r.melhor],['Desde',desde]].map(x=>'<div><b>'+x[1]+'</b>'+x[0]+'</div>').join('')+'</div>';
+    +'<div class="pfGrade">'+[['PR',r.pr],['Ranking',r.pos?'#'+r.pos+'/'+r.total:'só com conta'],['Partidas',r.jogos],['Vitórias',r.vit],['Derrotas',der],['Aproveit.',ap],['Melhor PR',r.melhor],['Desde',desde]].map(x=>'<div><b>'+x[1]+'</b>'+x[0]+'</div>').join('')+'</div>';
   if(!r.eu)return;
   $('pfEu').style.display='block';$('nomeIn').value=dados.nome;
   const sk_=SKINS.filter(i=>dados.tem.includes(i.id)).length,ar_=LAMINAS.filter(i=>dados.tem.includes(i.id)).length;
@@ -1585,7 +1585,7 @@ function envia(o){
   const dc=net.dc, rapido=o.t==='s'||o.t==='i'||o.t==='pg'||o.t==='po';
   if(net.n4)return envia4(o,rapido);
   try{
-    if(rapido&&dc&&dc.readyState==='open'){dc.send(JSON.stringify(o));return}
+    if(rapido&&dc&&dc.readyState==='open'&&net.rota!=='w'){dc.send(JSON.stringify(o));return}
     if(net.ws&&net.ws.readyState===1)net.ws.send(JSON.stringify(o));
   }catch(e){}
 }
@@ -1622,16 +1622,34 @@ function buscar(n4){
 function entrarSala(n,m){
   n.role=m.role;n.room=m.room;buscaTela('Oponente encontrado!','Entrando na partida…',false);
   const ws=n.ws=new WebSocket((n.n4?WSB2:WSB)+'/ws/room/'+m.room+'?role='+m.role+'&uid='+dados.uid+'&tok='+dados.tok);
-  ws.onopen=()=>{if(!n.n4)envia({t:'hi',skin:dados.skin,arma:dados.espada});n.ping=setInterval(()=>envia({t:'ping'}),15000);n.pg=setInterval(()=>envia({t:'pg',ts:performance.now(),r:n.role}),1000);n.limite=setTimeout(()=>{if(net===n&&n.fase==='sala'){netFechar();buscaTela('Oponente não entrou','Tente buscar de novo.',true)}},10000)};
+  ws.onopen=()=>{if(!n.n4)envia({t:'hi',skin:dados.skin,arma:dados.espada,fps:diag.fps|0});n.ping=setInterval(()=>envia({t:'ping'}),15000);n.pg=setInterval(()=>n.n4?envia({t:'pg',ts:performance.now(),r:n.role}):pingaDois(n),1000);n.limite=setTimeout(()=>{if(net===n&&n.fase==='sala'){netFechar();buscaTela('Oponente não entrou','Tente buscar de novo.',true)}},10000)};
   ws.onmessage=e=>{
     let o;try{o=JSON.parse(e.data)}catch(x){return}
-    if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';comecarOnline(n,o.op||{});n.n4?iniciaP2P4(n):iniciaP2P(n)}
+    if(o.t==='sp'){try{ws.send(JSON.stringify({t:'sq',n:o.n,ts:o.ts}))}catch(x){}return} // sonda do servidor (mede meu ping para escolher o host)
+    if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';if(o.sw&&!n.n4)n.role=1-n.role;comecarOnline(n,o.op||{});n.n4?iniciaP2P4(n):iniciaP2P(n)}
     else if(o.t==='rtc')n.n4?sinalP2P4(n,o):sinalP2P(n,o);
-    else trata(n,o);
+    else trata(n,o,'w');
   };
   ws.onclose=()=>{if(net===n&&jogando&&n.fase==='jogo')conexaoPerdida();else if(net===n&&n.fase==='sala'){netFechar();buscaTela('Conexão perdida','Tente buscar de novo.',true)}};
 }
-function trata(n,o){
+function enviaCanal(n,o,c){
+  try{
+    if(c==='d'){if(n.dc&&n.dc.readyState==='open')n.dc.send(JSON.stringify(o))}
+    else if(n.ws&&n.ws.readyState===1)n.ws.send(JSON.stringify(o));
+  }catch(e){}
+}
+// mede o ping direto (P2P) e pelo servidor ao mesmo tempo e usa o mais rápido (com folga para não ficar trocando)
+function pingaDois(n){
+  const ts=performance.now();
+  enviaCanal(n,{t:'pg',ts,r:n.role,c:'w'},'w');
+  enviaCanal(n,{t:'pg',ts,r:n.role,c:'d'},'d');
+  const d=n.rr&&n.rr.d,w=n.rr&&n.rr.w;
+  if(d!=null&&w!=null&&n.nr>=6){
+    if(n.rota!=='w'&&w<d*.75-8)n.rota='w';
+    else if(n.rota==='w'&&d<w*.75-8)n.rota='d';
+  }
+}
+function trata(n,o,c){
   if(o.t==='i'&&n.role===0&&Array.isArray(o.k)){
     const k=n.n4?(o.r|0):1;if(k<1||k>3)return;
     if(!(o.q>(n.qvs[k]||0)))return;n.qvs[k]=o.q; // descarta pacote velho que chegou atrasado
@@ -1639,9 +1657,13 @@ function trata(n,o){
     n.inps[k]=o.k.slice(0,4).map(x=>x?1:0);
     if(o.rn===n.rn&&isFinite(o.x)&&isFinite(o.y)){const lo=8,hi=472;n.poss[k]=[Math.max(lo,Math.min(hi,+o.x)),Math.min(CHAO,+o.y)]}
   }
-  else if(o.t==='pg')envia({t:'po',ts:o.ts,r:n.role===0?o.r:n.role});
+  else if(o.t==='pg'){const rp={t:'po',ts:o.ts,r:n.role===0?o.r:n.role,c:o.c};if(!n.n4&&o.c)enviaCanal(n,rp,o.c);else envia(rp)}
   else if(o.t==='po'){
     const v=performance.now()-o.ts;
+    if(!n.n4&&o.c){
+      if(n.role===0?(o.r|0)===1:o.r===n.role){n.rr=n.rr||{};n.rr[o.c]=n.rr[o.c]!=null?n.rr[o.c]*.7+v*.3:v;n.nr=(n.nr||0)+1}
+      if(o.c!==((n.dc&&n.dc.readyState==='open'&&n.rota!=='w')?'d':'w'))return;
+    }
     if(n.role===0){const r=o.r|0;if(r>0&&r<4){n.rtts[r]=n.rtts[r]?n.rtts[r]*.7+v*.3:v;n.gracas[r]=Math.min(14,Math.round((n.rtts[r]/2+(n.dls[r]||0))*.06)+1);n.rtt=Math.max(...n.rtts.slice(1))}}
     else if(o.r===n.role)n.rtt=n.rtt?n.rtt*.7+v*.3:v;
   }
@@ -1670,7 +1692,7 @@ function iniciaP2P(n){
 function canalP2P(n,dc){
   dc.onopen=()=>{if(net===n&&n.fase==='jogo'){n.dc=dc;n.via='p2p'}};
   dc.onclose=()=>{if(n.dc===dc){n.dc=null;n.via='servidor'}};
-  dc.onmessage=e=>{let o;try{o=JSON.parse(e.data)}catch(x){return}trata(n,o)};
+  dc.onmessage=e=>{let o;try{o=JSON.parse(e.data)}catch(x){return}trata(n,o,'d')};
 }
 function sinalP2P(n,o){
   const pc=n.pc;if(!pc)return;
@@ -1755,7 +1777,7 @@ function chegouSnap(m){
   const d=t-m.ht;
   if(net.off===undefined||d<net.off)net.off=d;else net.off+=(d-net.off)*.01;
   net.jit=(net.jit||0)*.95+Math.abs(d-net.off)*.05;
-  net.delay=Math.max(60,Math.min(250,50+net.jit*3));
+  net.delay=Math.max(50,Math.min(200,40+net.jit*2.5));
   const buf=net.buf||(net.buf=[]);
   if(buf.length&&m.ht<=buf[buf.length-1].ht)return;
   buf.push(m);

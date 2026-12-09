@@ -11,6 +11,7 @@ const PATS = [0, 100, 250, 450, 700, 1000, 1400, 2000]; // PR de cada patente (i
 const piso = (pr) => PATS.reduce((a, p) => (pr >= p ? p : a), 0);
 const SEED_MAX = 1000;   // quem já tinha PR no aparelho entra no ranking com no máximo isso (ponha 0 para todos começarem do zero)
 const MIN_MS = 20000;    // partida mais curta que isso não vale PR
+const SWAP_MARGIN = 25;  // o 2º jogador só vira host se a conexão dele for pelo menos isso (em "pontos de ms") melhor que a do 1º
 const PAR_MAX = 4;       // máx. de partidas valendo PR contra o mesmo jogador por hora (contra "boost")
 const rankStub = (env) => env.RANK.get(env.RANK.idFromName('global'));
 
@@ -72,6 +73,7 @@ export class Room {
   constructor(ctx, env) {
     this.env = env; this.s = [null, null]; this.hi = [null, null]; this.iniciou = false;
     this.id = [null, null]; this.res = [null, null]; this.t0 = 0; this.fim = false; this.timer = null; this.room = '';
+    this.rt = [[], []]; this.sw = 0; this.espera = null; // rt: tempos de ida e volta de cada jogador até o servidor; sw: 1 = papéis trocados
   }
   async fetch(req) {
     const url = new URL(req.url);
@@ -84,14 +86,20 @@ export class Room {
     const velho = this.s[role];
     this.s[role] = srv;
     if (velho) { try { velho.close(1000, 'substituido'); } catch {} }
+    // mede o ping deste jogador até o servidor (5 sondas) para escolher o melhor host
+    this.rt[role] = [];
+    let ns = 0;
+    const sonda = () => { if (this.s[role] !== srv || ns >= 5) return; try { srv.send(J({ t: 'sp', n: ns++, ts: Date.now() })); } catch {} setTimeout(sonda, 100); };
+    sonda();
     srv.addEventListener('message', (ev) => {
       const txt = String(ev.data);
       if (txt.length > 16000) return;
       let m; try { m = JSON.parse(txt); } catch { return; }
       if (m.t === 'ping') return;
+      if (m.t === 'sq') { const v = Date.now() - m.ts; if (m.n > 0 && isFinite(v) && v >= 0 && v < 5000) this.rt[role].push(v); this.tentaIniciar(); return; }
       if (m.t === 'res') { this.res[role] = m.v === 1 ? 1 : 0; this.agenda(); return; } // resultado visto por este jogador (não vai para o outro)
       if (m.t === 'hi') {
-        this.hi[role] = { skin: String(m.skin || '').slice(0, 30), arma: String(m.arma || '').slice(0, 30) };
+        this.hi[role] = { skin: String(m.skin || '').slice(0, 30), arma: String(m.arma || '').slice(0, 30), fps: Math.max(0, Math.min(120, m.fps | 0)) };
         this.tentaIniciar();
         return;
       }
@@ -108,13 +116,29 @@ export class Room {
     srv.addEventListener('error', sai);
     return new Response(null, { status: 101, webSocket: cli });
   }
-  tentaIniciar() {
+  // nota de conexão de um jogador (menor = melhor): ping mediano + oscilação + penalidade se o celular roda com poucos fps
+  nota(r) {
+    const a = [...this.rt[r]].sort((x, y) => x - y);
+    if (a.length < 3) return null;
+    let n = a[a.length >> 1] + (a[a.length - 1] - a[0]);
+    const f = this.hi[r] ? this.hi[r].fps : 0;
+    if (f > 0 && f < 50) n += (60 - f) * 3;
+    return n;
+  }
+  tentaIniciar(forca) {
     if (this.iniciou) return;
     const [a, b] = this.s;
     if (!a || !b || !this.hi[0] || !this.hi[1]) return;
+    if (!forca && (this.rt[0].length < 4 || this.rt[1].length < 4)) { // espera as sondas terminarem (no máx. ~1,2 s)
+      if (!this.espera) this.espera = setTimeout(() => { this.espera = null; this.tentaIniciar(true); }, 1200);
+      return;
+    }
+    clearTimeout(this.espera);
     this.iniciou = true; this.t0 = Date.now();
-    a.send(J({ t: 'go', op: this.hi[1] }));
-    b.send(J({ t: 'go', op: this.hi[0] }));
+    const n0 = this.nota(0), n1 = this.nota(1);
+    this.sw = n0 !== null && n1 !== null && n1 + SWAP_MARGIN < n0 ? 1 : 0; // o de conexão claramente melhor vira host
+    a.send(J({ t: 'go', op: this.hi[1], sw: this.sw }));
+    b.send(J({ t: 'go', op: this.hi[0], sw: this.sw }));
   }
 
   // os dois jogadores contam como a partida terminou; se concordam (ou só um chegou a contar), vale PR
@@ -136,7 +160,7 @@ export class Room {
     for (let r = 0; r < 2; r++) {
       const p = this.id[r]; if (!p) continue;
       const saiu = this.res[r] === null && !(this.s[r] && this.s[r].readyState === 1); // quem some antes do fim perde
-      jog.push({ uid: p.uid, tok: p.tok, win: saiu ? false : v === r });
+      jog.push({ uid: p.uid, tok: p.tok, win: saiu ? false : (this.sw ? 1 - v : v) === r }); // v é o lado do jogo que ganhou; com papéis trocados, lado e conexão se invertem
     }
     try { await rankStub(this.env).fetch('https://rank/interno/resultado', { method: 'POST', body: J({ partida: this.room, modo: 1, anular, jog }) }); } catch {}
   }
@@ -200,8 +224,8 @@ export class Rank {
     if (j.tokh === h) return j;
     return this.sql.exec('SELECT 1 FROM sess WHERE tokh = ? AND uid = ?', h, uid).toArray().length ? j : null;
   }
-  pos(j) { return this.sql.exec('SELECT COUNT(*) AS n FROM jog WHERE pr > ? OR (pr = ? AND t < ?)', j.pr, j.pr, j.t).one().n + 1; }
-  total() { return this.sql.exec('SELECT COUNT(*) AS n FROM jog').one().n; }
+  pos(j) { if (!j.usuario) return 0; return this.sql.exec('SELECT COUNT(*) AS n FROM jog WHERE usuario IS NOT NULL AND (pr > ? OR (pr = ? AND t < ?))', j.pr, j.pr, j.t).one().n + 1; } // convidado não tem posição (0)
+  total() { return this.sql.exec('SELECT COUNT(*) AS n FROM jog WHERE usuario IS NOT NULL').one().n; }
 
   async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -321,7 +345,7 @@ export class Rank {
   async top(b) {
     const j = await this.auth(b.uid, b.tok);
     if (!j) return R({ ok: false, erro: 'auth' }, 403);
-    const lista = this.sql.exec('SELECT uid, nome AS n, pr FROM jog ORDER BY pr DESC, t ASC LIMIT 50').toArray();
+    const lista = this.sql.exec('SELECT uid, nome AS n, pr FROM jog WHERE usuario IS NOT NULL ORDER BY pr DESC, t ASC LIMIT 50').toArray();
     return R({ ok: true, lista, pr: j.pr, pos: this.pos(j), total: this.total() });
   }
 
