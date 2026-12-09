@@ -17,7 +17,7 @@ export class Fila {
     const u = new URL(req.url);
     const [cli, srv] = Object.values(new WebSocketPair());
     srv.accept();
-    const ent = { ws: srv, skin: limpa(u.searchParams.get('skin')), arma: limpa(u.searchParams.get('arma')) };
+    const ent = { ws: srv, skin: limpa(u.searchParams.get('skin')), arma: limpa(u.searchParams.get('arma')), nome: String(u.searchParams.get('nome') || '').slice(0, 20), pr: Math.max(0, Math.min(99999, (u.searchParams.get('pr') | 0))) };
     this.fila.push(ent);
     const sair = () => {
       const antes = this.fila.length;
@@ -40,7 +40,7 @@ export class Fila {
     while (this.fila.length >= 4) {
       const g = this.fila.splice(0, 4);
       const room = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-      const ops = g.map((x) => ({ skin: x.skin, arma: x.arma }));
+      const ops = g.map((x) => ({ skin: x.skin, arma: x.arma, nome: x.nome, pr: x.pr }));
       g.forEach((x, role) => {
         try { x.ws.send(JSON.stringify({ t: 'match', room, role, ops })); } catch (e) {}
       });

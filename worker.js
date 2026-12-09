@@ -104,7 +104,7 @@ export class Room {
       if (m.t === 'sq') { const v = Date.now() - m.ts; if (m.n > 0 && isFinite(v) && v >= 0 && v < 5000) this.rt[role].push(v); this.tentaIniciar(); return; }
       if (m.t === 'res') { this.res[role] = m.v === 1 ? 1 : 0; this.agenda(); return; } // resultado visto por este jogador (não vai para o outro)
       if (m.t === 'hi') {
-        this.hi[role] = { skin: String(m.skin || '').slice(0, 30), arma: String(m.arma || '').slice(0, 30), fps: Math.max(0, Math.min(120, m.fps | 0)) };
+        this.hi[role] = { skin: String(m.skin || '').slice(0, 30), arma: String(m.arma || '').slice(0, 30), nome: String(m.nome || '').slice(0, 20), pr: Math.max(0, Math.min(99999, m.pr | 0)), fps: Math.max(0, Math.min(120, m.fps | 0)) };
         this.tentaIniciar();
         return;
       }
