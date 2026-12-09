@@ -752,7 +752,10 @@ function desenhar(){
   x2.fillStyle='#fff4d6';x2.fillText('x',240,28);
   x2.font='bold 9px monospace';
   x2.fillText('Rebatidas '+rebatidas+'  Vel. '+velocidade().toFixed(1)+'x',240,44);
-  if(online&&net.rtt){x2.font='bold 9px monospace';x2.textAlign='right';x2.fillStyle='#fff4d6bb';x2.fillText(Math.round(net.rtt)+' ms',476,12);x2.textAlign='center'}
+  if(online){x2.font='bold 8px monospace';x2.textAlign='left';x2.fillStyle='#fff4d6cc';
+    x2.fillText((net.rtt?Math.round(net.rtt)+' ms':'-- ms')+' · '+diag.fps+' fps',4,10);
+    x2.fillText(diag.mps+' dados/s · pausa '+Math.round(diag.gshow)+' ms'+(net.role===1?' · buf '+Math.round(net.delay||0)+' ms':''),4,20);
+    x2.textAlign='center'}
   x2.font='bold 14px monospace';
   if(aviso){
     x2.font='bold 16px monospace';x2.textAlign='center';
@@ -1162,12 +1165,13 @@ function entrarSala(n,m){
     let o;try{o=JSON.parse(e.data)}catch(x){return}
     if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';comecarOnline(n,o.op||{})}
     else if(o.t==='i'&&n.role===0&&Array.isArray(o.k)){
+      diagMsg();n.dl=+o.dl||0;
       n.inp=o.k.slice(0,4).map(x=>x?1:0);
       if(o.rn===n.rn&&isFinite(o.x)&&isFinite(o.y))n.pos=[Math.max(280,Math.min(472,+o.x)),Math.min(CHAO,+o.y)];
     }
     else if(o.t==='pg')envia({t:'po',ts:o.ts});
-    else if(o.t==='po'){const v=performance.now()-o.ts;n.rtt=n.rtt?n.rtt*.7+v*.3:v;n.graca=Math.min(10,Math.round(n.rtt/2*.06)+1)}
-    else if(o.t==='s'&&n.role===1)aplicaSnap(o);
+    else if(o.t==='po'){const v=performance.now()-o.ts;n.rtt=n.rtt?n.rtt*.7+v*.3:v;n.graca=Math.min(14,Math.round((n.rtt/2+(n.dl||0))*.06)+1)}
+    else if(o.t==='s'&&n.role===1)chegouSnap(o);
     else if(o.t==='fim'&&n.role===1&&jogando)fimConvidado(o);
     else if(o.t==='sai'&&jogando&&n.fase==='jogo')oponenteSaiu();
   };
@@ -1178,21 +1182,37 @@ function comecarOnline(n,op){
   const meu=n.role, vOp=sprites(sk), iOp=lamina(ar.c,ar.mapa), arM=LAMINAS.find(i=>i.id===dados.espada)||LAMINAS[0];
   visOn=meu===0?[visP1,vOp]:[vOp,visP1];
   armasOn={id:meu===0?[arM.id,ar.id]:[ar.id,arM.id],img:meu===0?[imgP1,iOp]:[iOp,imgP1]};
-  online=true;evs=[];est2={reb:0,perf:0,combo:0};n.n=0;n.ult='';n.alvo=null;
+  online=true;evs=[];est2={reb:0,perf:0,combo:0};n.n=0;n.ult='';n.alvo=null;n.buf=[];n.off=undefined;n.jit=0;n.ap0=0;n.dl=0;
   $('busca').style.display='none';
   comecar(false);
 }
 function snap(){
   const R=v=>Math.round(v*10)/10;
-  return{t:'s',p:p.map(j=>[R(j.x),R(j.y),j.dir,j.golpe|0,j.chao?1:0,R(j.vy),j.ciclo|0,j.morto?1:0,j.recarga|0,j.atordoado|0,j.pouso|0,R(j.mov||0)]),
+  return{t:'s',ht:performance.now(),p:p.map(j=>[R(j.x),R(j.y),j.dir,j.golpe|0,j.chao?1:0,R(j.vy),j.ciclo|0,j.morto?1:0,j.recarga|0,j.atordoado|0,j.pouso|0,R(j.mov||0)]),
     b:[R(bola.x),R(bola.y),bola.alvo,R(bola.vx),R(bola.vy)],rn:net.rn|0,r:rebatidas,bo:Math.round(bonus*100)/100,pl:placar,e:espera,
     av:aviso?[aviso.txt,aviso.x|0,aviso.y|0,aviso.t,aviso.c]:0,ev:evs.splice(0),tr:tremor>0?1:0};
 }
 function hostTick(){if(net&&net.fase==='jogo')envia(snap())}
-function aplicaSnap(m){
+// ---- medidor (ping, quadros, dados por segundo, maior pausa) ----
+const diag={f:0,fps:0,t0:0,msgs:0,mps:0,gmax:0,gshow:0,last:0,tg:0};
+function diagMsg(){const t=performance.now();if(diag.last){const g=t-diag.last;if(g>diag.gmax)diag.gmax=g}diag.last=t;diag.msgs++}
+function diagTick(t){diag.f++;if(t-diag.t0>=1000){diag.fps=diag.f;diag.mps=diag.msgs;diag.f=0;diag.msgs=0;diag.t0=t}if(t-diag.tg>=5000){diag.gshow=diag.gmax;diag.gmax=0;diag.tg=t}}
+// ---- convidado: guarda os estados do host e mostra um pouquinho no passado, interpolando (movimento liso) ----
+function chegouSnap(m){
   if(!jogando||!p||!bola)return;
-  net.alvo=m;
+  diagMsg();
+  const t=performance.now();
   if(m.rn!==net.rnv){net.rnv=m.rn;const e=p[1];e.x=400;e.y=CHAO;e.vy=0;e.chao=true;e.golpe=0;e.recarga=0}
+  const d=t-m.ht;
+  if(net.off===undefined||d<net.off)net.off=d;else net.off+=(d-net.off)*.01;
+  net.jit=(net.jit||0)*.95+Math.abs(d-net.off)*.05;
+  net.delay=Math.max(60,Math.min(250,50+net.jit*3));
+  const buf=net.buf||(net.buf=[]);
+  if(buf.length&&m.ht<=buf[buf.length-1].ht)return;
+  buf.push(m);
+  if(buf.length>90)buf.shift();
+}
+function aplicaEstado(m){
   m.p.forEach((a,i)=>{const j=p[i];if(!j)return;
     if(i!==net.role){j.dir=a[2];j.golpe=a[3];j.chao=!!a[4];j.vy=a[5];j.ciclo=a[6];j.recarga=a[8];j.pouso=a[10];j.mov=a[11]} // o meu boneco eu movo aqui mesmo, sem esperar o servidor
     j.morto=!!a[7];j.atordoado=a[9]});
@@ -1212,13 +1232,26 @@ function atualizarGuest(){
   const k=['KeyA','KeyD','KeyW','KeyF'].map(c=>keys[c]?1:0), me=p[1];
   net.inp=k;
   moverBoneco(me,1); // prevê o meu movimento na hora (sem atraso)
-  envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0});
-  const m=net.alvo;
-  if(m){
-    const a=m.p[0],j=p[0];
-    if(Math.hypot(a[0]-j.x,a[1]-j.y)>60){j.x=a[0];j.y=a[1]}else{j.x+=(a[0]-j.x)*.6;j.y+=(a[1]-j.y)*.6}
-    const f=Math.min(6,(net.rtt||100)/2*.06), bx=m.b[0]+m.b[3]*f, by=m.b[1]+m.b[4]*f;
-    if(Math.hypot(bx-bola.x,by-bola.y)>60){bola.x=bx;bola.y=by;rastro=[]}else{bola.x+=(bx-bola.x)*.7;bola.y+=(by-bola.y)*.7}
+  envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0,dl:Math.round(net.delay||0)});
+  const buf=net.buf||(net.buf=[]);
+  const rt=performance.now()-(net.off||0)-(net.delay||80);
+  while(buf.length>1&&buf[1].ht<=rt){aplicaEstado(buf[1]);buf.shift()}
+  if(!net.ap0&&buf[0]){aplicaEstado(buf[0]);net.ap0=1}
+  const a=buf[0],b=buf[1];
+  if(a){
+    let ox,oy,bx,by;
+    if(b){
+      const salto=Math.hypot(b.b[0]-a.b[0],b.b[1]-a.b[1])>60||Math.hypot(b.p[0][0]-a.p[0][0],b.p[0][1]-a.p[0][1])>60;
+      const u=salto?0:Math.max(0,Math.min(1,(rt-a.ht)/((b.ht-a.ht)||1)));
+      ox=a.p[0][0]+(b.p[0][0]-a.p[0][0])*u;oy=a.p[0][1]+(b.p[0][1]-a.p[0][1])*u;
+      bx=a.b[0]+(b.b[0]-a.b[0])*u;by=a.b[1]+(b.b[1]-a.b[1])*u;
+    }else{
+      const f=Math.max(0,Math.min(12,(rt-a.ht)/16.67)); // faltou dado: a bola segue no embalo por até ~0,2 s
+      ox=a.p[0][0];oy=a.p[0][1];bx=a.b[0]+a.b[3]*f;by=a.b[1]+a.b[4]*f;
+    }
+    p[0].x=ox;p[0].y=oy;
+    if(Math.hypot(bx-bola.x,by-bola.y)>60)rastro=[];
+    bola.x=bx;bola.y=by;
     if(!espera){rastro.push([bola.x,bola.y]);if(rastro.length>16)rastro.shift()}
   }
   faiscas=faiscas.filter(f=>(f.x+=f.vx,f.y+=f.vy,--f.t>0));
@@ -1244,6 +1277,7 @@ $('online').onclick=buscar;
 $('buscaCancel').onclick=()=>{netFechar();lastOnline=false};
 $('buscaBot').onclick=()=>{netFechar();lastOnline=false;comecar(false)};
 function loop(agora){
+  diagTick(agora);
   acumulado+=Math.min(agora-ultimo,100);ultimo=agora;
   while(acumulado>=1000/60){if(jogando){if(online&&net.role===1)atualizarGuest();else{atualizar();if(online)hostTick()}}acumulado-=1000/60}
   if(!jogando&&$('loja').style.display!=='block'&&$('patentes').style.display!=='block'&&$('ranking').style.display!=='block')vitrine();
