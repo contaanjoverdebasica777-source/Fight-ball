@@ -63,7 +63,7 @@ export class Room {
     if (velho) { try { velho.close(1000, 'substituido'); } catch {} }
     srv.addEventListener('message', (ev) => {
       const txt = String(ev.data);
-      if (txt.length > 4000) return;
+      if (txt.length > 16000) return;
       let m; try { m = JSON.parse(txt); } catch { return; }
       if (m.t === 'ping') return;
       if (m.t === 'hi') {

@@ -753,7 +753,7 @@ function desenhar(){
   x2.font='bold 9px monospace';
   x2.fillText('Rebatidas '+rebatidas+'  Vel. '+velocidade().toFixed(1)+'x',240,44);
   if(online){x2.font='bold 8px monospace';x2.textAlign='left';x2.fillStyle='#fff4d6cc';
-    x2.fillText((net.rtt?Math.round(net.rtt)+' ms':'-- ms')+' · '+diag.fps+' fps',4,10);
+    x2.fillText((net.rtt?Math.round(net.rtt)+' ms':'-- ms')+' · '+diag.fps+' fps · '+(net.via==='p2p'?'DIRETO':'servidor'),4,10);
     x2.fillText(diag.mps+' dados/s · pausa '+Math.round(diag.gshow)+' ms'+(net.role===1?' · buf '+Math.round(net.delay||0)+' ms':''),4,20);
     x2.textAlign='center'}
   x2.font='bold 14px monospace';
@@ -1126,9 +1126,16 @@ let ultimo=0,acumulado=0;
 // O convidado (vermelho, direita) só manda as teclas e desenha o que recebe.
 const SERVIDOR=(/^(localhost|127\.|192\.168\.)/.test(location.hostname)||location.hostname.endsWith('workers.dev'))?location.host:'fight-ball.jajsjjanaja732.workers.dev';
 const WSB=(location.protocol==='http:'&&/^(localhost|127\.|192\.168\.)/.test(location.hostname)?'ws://':'wss://')+SERVIDOR;
-function envia(o){if(net&&net.ws&&net.ws.readyState===1)try{net.ws.send(JSON.stringify(o))}catch(e){}}
+function envia(o){
+  if(!net)return;
+  const dc=net.dc, rapido=o.t==='s'||o.t==='i'||o.t==='pg'||o.t==='po';
+  try{
+    if(rapido&&dc&&dc.readyState==='open'){dc.send(JSON.stringify(o));return}
+    if(net.ws&&net.ws.readyState===1)net.ws.send(JSON.stringify(o));
+  }catch(e){}
+}
 function netFechar(){
-  if(net){clearInterval(net.ping);clearInterval(net.pg);clearInterval(net.tm);net.fase='fim';try{net.ws&&net.ws.close()}catch(e){}}
+  if(net){clearInterval(net.ping);clearInterval(net.pg);clearInterval(net.tm);net.fase='fim';try{net.dc&&net.dc.close()}catch(e){}try{net.pc&&net.pc.close()}catch(e){}try{net.ws&&net.ws.close()}catch(e){}}
   online=false;
   $('busca').style.display='none';
 }
@@ -1163,34 +1170,70 @@ function entrarSala(n,m){
   ws.onopen=()=>{envia({t:'hi',skin:dados.skin,arma:dados.espada});n.ping=setInterval(()=>envia({t:'ping'}),15000);n.pg=setInterval(()=>envia({t:'pg',ts:performance.now()}),1000);n.limite=setTimeout(()=>{if(net===n&&n.fase==='sala'){netFechar();buscaTela('Oponente não entrou','Tente buscar de novo.',true)}},10000)};
   ws.onmessage=e=>{
     let o;try{o=JSON.parse(e.data)}catch(x){return}
-    if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';comecarOnline(n,o.op||{})}
-    else if(o.t==='i'&&n.role===0&&Array.isArray(o.k)){
-      diagMsg();n.dl=+o.dl||0;
-      n.inp=o.k.slice(0,4).map(x=>x?1:0);
-      if(o.rn===n.rn&&isFinite(o.x)&&isFinite(o.y))n.pos=[Math.max(280,Math.min(472,+o.x)),Math.min(CHAO,+o.y)];
-    }
-    else if(o.t==='pg')envia({t:'po',ts:o.ts});
-    else if(o.t==='po'){const v=performance.now()-o.ts;n.rtt=n.rtt?n.rtt*.7+v*.3:v;n.graca=Math.min(14,Math.round((n.rtt/2+(n.dl||0))*.06)+1)}
-    else if(o.t==='s'&&n.role===1)chegouSnap(o);
-    else if(o.t==='fim'&&n.role===1&&jogando)fimConvidado(o);
-    else if(o.t==='sai'&&jogando&&n.fase==='jogo')oponenteSaiu();
+    if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';comecarOnline(n,o.op||{});iniciaP2P(n)}
+    else if(o.t==='rtc')sinalP2P(n,o);
+    else trata(n,o);
   };
   ws.onclose=()=>{if(net===n&&jogando&&n.fase==='jogo')conexaoPerdida();else if(net===n&&n.fase==='sala'){netFechar();buscaTela('Conexão perdida','Tente buscar de novo.',true)}};
+}
+function trata(n,o){
+  if(o.t==='i'&&n.role===0&&Array.isArray(o.k)){
+    if(!(o.q>(n.qv||0)))return;n.qv=o.q; // descarta pacote velho que chegou atrasado
+    diagMsg();n.dl=+o.dl||0;
+    n.inp=o.k.slice(0,4).map(x=>x?1:0);
+    if(o.rn===n.rn&&isFinite(o.x)&&isFinite(o.y))n.pos=[Math.max(280,Math.min(472,+o.x)),Math.min(CHAO,+o.y)];
+  }
+  else if(o.t==='pg')envia({t:'po',ts:o.ts});
+  else if(o.t==='po'){const v=performance.now()-o.ts;n.rtt=n.rtt?n.rtt*.7+v*.3:v;n.graca=Math.min(14,Math.round((n.rtt/2+(n.dl||0))*.06)+1)}
+  else if(o.t==='s'&&n.role===1)chegouSnap(o);
+  else if(o.t==='fim'&&n.role===1&&jogando)fimConvidado(o);
+  else if(o.t==='sai'&&jogando&&n.fase==='jogo')oponenteSaiu();
+}
+// ---- ligação direta entre os celulares (WebRTC). Se não conectar, segue pelo servidor ----
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]};
+function iniciaP2P(n){
+  if(typeof RTCPeerConnection==='undefined'||n.pc)return;
+  let pc;try{pc=n.pc=new RTCPeerConnection(ICE)}catch(e){return}
+  n.cand=[];
+  pc.onicecandidate=e=>{if(e.candidate)envia({t:'rtc',k:'ice',d:e.candidate})};
+  pc.ondatachannel=e=>canalP2P(n,e.channel);
+  pc.onconnectionstatechange=()=>{if(['failed','closed','disconnected'].includes(pc.connectionState)){n.dc=null;n.via='servidor'}};
+  if(n.role===0){
+    const dc=pc.createDataChannel('g',{ordered:false,maxRetransmits:0});canalP2P(n,dc);
+    pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>envia({t:'rtc',k:'offer',d:pc.localDescription})).catch(()=>{});
+  }
+}
+function canalP2P(n,dc){
+  dc.onopen=()=>{if(net===n&&n.fase==='jogo'){n.dc=dc;n.via='p2p'}};
+  dc.onclose=()=>{if(n.dc===dc){n.dc=null;n.via='servidor'}};
+  dc.onmessage=e=>{let o;try{o=JSON.parse(e.data)}catch(x){return}trata(n,o)};
+}
+function sinalP2P(n,o){
+  const pc=n.pc;if(!pc)return;
+  const flush=()=>{n.cand.splice(0).forEach(c=>pc.addIceCandidate(c).catch(()=>{}))};
+  if(o.k==='offer')pc.setRemoteDescription(o.d).then(()=>pc.createAnswer()).then(a=>pc.setLocalDescription(a)).then(()=>{envia({t:'rtc',k:'answer',d:pc.localDescription});flush()}).catch(()=>{});
+  else if(o.k==='answer')pc.setRemoteDescription(o.d).then(flush).catch(()=>{});
+  else if(o.k==='ice'){if(pc.remoteDescription)pc.addIceCandidate(o.d).catch(()=>{});else n.cand.push(o.d)}
 }
 function comecarOnline(n,op){
   const sk=SKINS.find(i=>i.id===op.skin)||SKINS[0], ar=LAMINAS.find(i=>i.id===op.arma)||LAMINAS[0];
   const meu=n.role, vOp=sprites(sk), iOp=lamina(ar.c,ar.mapa), arM=LAMINAS.find(i=>i.id===dados.espada)||LAMINAS[0];
   visOn=meu===0?[visP1,vOp]:[vOp,visP1];
   armasOn={id:meu===0?[arM.id,ar.id]:[ar.id,arM.id],img:meu===0?[imgP1,iOp]:[iOp,imgP1]};
-  online=true;evs=[];est2={reb:0,perf:0,combo:0};n.n=0;n.ult='';n.alvo=null;n.buf=[];n.off=undefined;n.jit=0;n.ap0=0;n.dl=0;
+  online=true;evs=[];est2={reb:0,perf:0,combo:0};n.n=0;n.ult='';n.alvo=null;n.buf=[];n.off=undefined;n.jit=0;n.ap0=0;n.dl=0;n.q=0;n.qv=0;n.evh=[];n.eid=0;n.nsn=0;n.eidv=0;n.via='servidor';
   $('busca').style.display='none';
   comecar(false);
+}
+function evsPacote(){
+  evs.splice(0).forEach(e=>net.evh.push({id:++net.eid,tk:net.nsn,e}));
+  net.nsn++;net.evh=net.evh.filter(x=>net.nsn-x.tk<=12);
+  return net.evh.map(x=>[x.id,...x.e]);
 }
 function snap(){
   const R=v=>Math.round(v*10)/10;
   return{t:'s',ht:performance.now(),p:p.map(j=>[R(j.x),R(j.y),j.dir,j.golpe|0,j.chao?1:0,R(j.vy),j.ciclo|0,j.morto?1:0,j.recarga|0,j.atordoado|0,j.pouso|0,R(j.mov||0)]),
     b:[R(bola.x),R(bola.y),bola.alvo,R(bola.vx),R(bola.vy)],rn:net.rn|0,r:rebatidas,bo:Math.round(bonus*100)/100,pl:placar,e:espera,
-    av:aviso?[aviso.txt,aviso.x|0,aviso.y|0,aviso.t,aviso.c]:0,ev:evs.splice(0),tr:tremor>0?1:0};
+    av:aviso?[aviso.txt,aviso.x|0,aviso.y|0,aviso.t,aviso.c]:0,ev:evsPacote(),tr:tremor>0?1:0};
 }
 function hostTick(){if(net&&net.fase==='jogo')envia(snap())}
 // ---- medidor (ping, quadros, dados por segundo, maior pausa) ----
@@ -1219,7 +1262,8 @@ function aplicaEstado(m){
   bola.alvo=m.b[2];rebatidas=m.r;bonus=m.bo;placar=m.pl;espera=m.e;
   aviso=m.av?{txt:m.av[0],x:m.av[1],y:m.av[2],t:m.av[3],c:m.av[4]}:null;
   if(m.tr)tremor=Math.max(tremor,6);
-  m.ev.forEach(e=>{
+  m.ev.forEach(e0=>{
+    if(e0[0]<=net.eidv)return;net.eidv=e0[0];const e=e0.slice(1);
     if(e[0]==='h'){
       const tom=500+Math.min(rebatidas,25)*45;nota(tom,.12,'square',.11,tom*1.8);nota(tom*2.5,.18,'triangle',.09,tom);tremor=Math.max(tremor,8);
       if(e[3]===net.role&&p[net.role])p[net.role].recarga=Math.min(p[net.role].recarga,14);
@@ -1232,7 +1276,7 @@ function atualizarGuest(){
   const k=['KeyA','KeyD','KeyW','KeyF'].map(c=>keys[c]?1:0), me=p[1];
   net.inp=k;
   moverBoneco(me,1); // prevê o meu movimento na hora (sem atraso)
-  envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0,dl:Math.round(net.delay||0)});
+  envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0,dl:Math.round(net.delay||0),q:++net.q});
   const buf=net.buf||(net.buf=[]);
   const rt=performance.now()-(net.off||0)-(net.delay||80);
   while(buf.length>1&&buf[1].ht<=rt){aplicaEstado(buf[1]);buf.shift()}
