@@ -369,6 +369,24 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
 .chatForm{display:flex;gap:6px;width:100%;max-width:560px;margin:0 auto}
 .chatForm input{flex:1;min-width:0;padding:10px 12px;font:inherit;font-size:16px;color:#fff4d6;background:#2d2654;border:3px solid #0d0a1f;border-radius:12px}
 .chatForm .atalho{flex:none;width:auto;padding:8px 14px;background:#3ccf7a;box-shadow:inset 0 3px #ffffff66,inset 0 -6px #1d7a46,0 6px #0d0a1f}
+/* ---- ajustes + editor de HUD ---- */
+#verConfig:active{box-shadow:0 1px #0d0a1f,inset 0 0 0 2px #ffffff1f}
+#cfg{display:none;position:fixed;inset:0;z-index:9;align-items:center;justify-content:center;padding:16px;background:linear-gradient(#0d0a1ff2,#2a1a4df2)}
+.lado button,#som{translate:var(--dx,0px) var(--dy,0px);scale:var(--hs,1)}
+body.edHud .lado button,body.edHud #som{outline:3px dashed #ffd23f;outline-offset:3px;cursor:grab;z-index:6}
+body.edHud #bPoder{display:flex!important}
+#hudBar{display:none;position:fixed;z-index:20;top:calc(8px + env(safe-area-inset-top));left:50%;translate:-50% 0;width:min(440px,calc(100vw - 16px));flex-direction:column;gap:8px;padding:10px 12px 12px;text-align:center;background:#171236f2;border:3px solid #0d0a1f;border-radius:16px;box-shadow:0 5px #0d0a1f,inset 0 0 0 2px #ffffff1f}
+#hudBar h3{color:#ffc233;font-size:13px;letter-spacing:3px;text-shadow:2px 2px #0d0a1f}
+#hudBar small{font-size:10px;color:#b9aee0;line-height:1.3}
+.hudTam{display:flex;align-items:center;gap:8px;font-size:12px;color:#d9d0ff}
+.hudTam input{flex:1;min-width:0;height:28px;accent-color:#ffc233}
+.hudTam b{min-width:42px;text-align:right;color:#ffd23f}
+.hudRow{display:flex;gap:8px}
+.hb{flex:1;padding:8px 4px 10px;font-size:12px;color:#fff;border:3px solid #0d0a1f;border-radius:12px;text-shadow:1px 1px #0d0a1f}
+#hudRes{background:#8a7fb0;box-shadow:inset 0 3px #ffffff66,inset 0 -5px #4a3f70,0 4px #0d0a1f}
+#hudCan{background:#ff6b6b;box-shadow:inset 0 3px #ffffff66,inset 0 -5px #9c2f45,0 4px #0d0a1f}
+#hudSal{background:#3ccf7a;box-shadow:inset 0 3px #ffffff66,inset 0 -5px #1d7a46,0 4px #0d0a1f}
+.hb:active{transform:translateY(3px);filter:brightness(1.2)}
 </style>
 </head>
 <body>
@@ -388,6 +406,7 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
       </span>
     </button>
     <button id="verPerfil" class="moedas" aria-label="Perfil"><span data-ic="user"></span></button>
+    <button id="verConfig" class="moedas" aria-label="Ajustes"><span data-ic="engrenagem"></span></button>
     <div class="moedas"><span data-ic="moeda"></span><span id="saldo">0</span></div>
   </header>
   <main class="palco2">
@@ -513,6 +532,25 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
     <button data-k="KeyW" style="order:3" aria-label="Pular"><svg viewBox="0 0 12 12"><path d="M5 1h2v1h1v1h1v1h1v1h1v2H8v5H4V6H1V4h1V3h1V2h1V1z"/></svg>Pular</button><button class="bater" data-k="KeyF" style="order:4" aria-label="Bater"><svg viewBox="0 0 12 12"><path d="M9 0h3v3L7 8 4 5zM2 5h1l4 4v1H5L2 7zM2 8l2 2-2 2-2-2z"/></svg>Bater</button>
     <button data-k="KeyA" style="order:1" aria-label="Esquerda"><svg viewBox="0 0 12 12" style="transform:rotate(-90deg)"><path d="M5 1h2v1h1v1h1v1h1v1h1v2H8v5H4V6H1V4h1V3h1V2h1V1z"/></svg></button><button data-k="KeyD" style="order:2" aria-label="Direita"><svg viewBox="0 0 12 12" style="transform:rotate(90deg)"><path d="M5 1h2v1h1v1h1v1h1v1h1v2H8v5H4V6H1V4h1V3h1V2h1V1z"/></svg></button>
     <button class="habil" id="bPoder" data-k="KeyE" style="order:5;display:none" aria-label="Poder"><svg viewBox="0 0 12 12"><path d="M5 0h2v4h4v2H7v4H5V6H1V4h4z"/></svg><b>Poder</b></button>
+  </div>
+</div>
+<div id="cfg">
+  <div class="buscaCard">
+    <h2>AJUSTES</h2>
+    <div class="fimBtns" style="margin-top:12px">
+      <button id="cfgHud" class="jogar">EDITAR HUD<small>mover e redimensionar os botões</small></button>
+      <button id="cfgFechar" class="atalho">FECHAR</button>
+    </div>
+  </div>
+</div>
+<div id="hudBar">
+  <h3>EDITAR HUD</h3>
+  <small>Arraste os botões para onde quiser. Em pé e deitado guardam posições separadas.</small>
+  <div class="hudTam"><span>Tamanho</span><input type="range" id="hudTam" min="70" max="130" step="5" value="100"><b id="hudTamV">100%</b></div>
+  <div class="hudRow">
+    <button id="hudRes" class="hb">RESETAR</button>
+    <button id="hudCan" class="hb">CANCELAR</button>
+    <button id="hudSal" class="hb">SALVAR</button>
   </div>
 </div>
 <script>
@@ -1089,6 +1127,7 @@ function fazImg(mapa,cores){
 // ---------- ícones em pixel art (nada de emoji) ----------
 const MEDALHA=['..rr..nn..','...rrnn...','....rn....','..oooooo..','.oyyyyyyo.','oywwyyyyYo','oywyyyyyYo','oyyyyyyyYo','.oyyyyYYo.','..oYYYYo..','...oooo...'];
 const ICONES={
+ engrenagem:{m:['...oooo...','.o.oggo.o.','oggggggggo','.oggooggo.','oggo..oggo','oggo..oggo','.oggooggo.','oggggggggo','.o.oggo.o.','...oooo...'],c:{g:'#d9d0ff'}},
  balao:{m:['.oooooooo.','owwwwwwwwo','owbwbwbwwo','owwwwwwwwo','owwwwwwwwo','.oooowoooo','....owo...','.....o....'],c:{w:'#fff4d6',b:'#4a3a80'}},
  moeda:{m:['..oooo..','.oyyyyo.','oyywyyyo','oywyyyyo','oyyyyyyo','oyyyyggo','.oggggo.','..oooo..'],c:{y:'#ffd23f',w:'#fff7c2',g:'#d9821a'}},
  user:{m:['...oooo...','..osssso..','..osssso..','..osssso..','...oooo...','..obbbbo..','.obbbbbbo.','.obbbbbbo.','.obbbbbbo.','.oooooooo.'],c:{s:'#ffd2a6',b:'#4cc9f0'}},
@@ -2453,6 +2492,78 @@ new MutationObserver(sincroniza).observe($('menu'),{attributes:true,attributeFil
 document.addEventListener('visibilitychange',sincroniza);
 addEventListener('online',sincroniza);
 sincroniza();
+})();
+</script>
+<script>
+// ---- ajustes: editor de HUD (posição e tamanho dos botões de jogo) ----
+(function(){
+const CH='fightBallHud',IDS=['KeyA','KeyD','KeyW','KeyF','KeyE','som'],B=document.body;
+let cfg={s:1,p:{},l:{}},snap='',drag=null;
+try{const o=JSON.parse(localStorage.getItem(CH));if(o&&typeof o==='object'){cfg.s=Math.min(1.3,Math.max(.7,+o.s||1));cfg.p=o.p||{};cfg.l=o.l||{}}}catch(e){}
+const el=id=>id==='som'?$('som'):document.querySelector('[data-k='+id+']');
+const pos=()=>B.classList.contains('land')?cfg.l:cfg.p;
+const num=v=>Number.isFinite(+v)?+v:0;
+function vars(e,q){e.style.setProperty('--dx',num(q[0])+'px');e.style.setProperty('--dy',num(q[1])+'px')}
+// mantém o botão dentro da tela (só grava a correção enquanto edita)
+function cabe(e,id,grava){
+  const r=e.getBoundingClientRect();if(!r.width)return;
+  let dx=0,dy=0;
+  if(r.left<0)dx=-r.left;else if(r.right>innerWidth)dx=innerWidth-r.right;
+  if(r.top<0)dy=-r.top;else if(r.bottom>innerHeight)dy=innerHeight-r.bottom;
+  if(!dx&&!dy)return;
+  const P=pos(),q=Array.isArray(P[id])?P[id]:[0,0],n=[Math.round(num(q[0])+dx),Math.round(num(q[1])+dy)];
+  vars(e,n);if(grava)P[id]=n;
+}
+function aplica(grava){
+  document.documentElement.style.setProperty('--hs',cfg.s);
+  const P=pos();
+  IDS.forEach(id=>{const e=el(id);if(!e)return;vars(e,Array.isArray(P[id])?P[id]:[0,0])});
+  IDS.forEach(id=>{const e=el(id);if(e)cabe(e,id,grava)});
+}
+function tam(){$('hudTam').value=Math.round(cfg.s*100);$('hudTamV').textContent=Math.round(cfg.s*100)+'%'}
+
+function abrirEd(){
+  snap=JSON.stringify(cfg);
+  $('cfg').style.display='none';$('menu').style.display='none';
+  B.classList.add('edHud');$('hudBar').style.display='flex';
+  tam();aplica(true);
+}
+function sairEd(){
+  drag=null;B.classList.remove('edHud');$('hudBar').style.display='none';
+  $('menu').style.display='';$('menu').scrollTop=0;
+  aplica();$('cfg').style.display='flex';
+}
+$('verConfig').onclick=()=>{$('cfg').style.display='flex'};
+$('cfgFechar').onclick=()=>{$('cfg').style.display='none'};
+$('cfg').onclick=e=>{if(e.target===$('cfg'))$('cfg').style.display='none'};
+$('cfgHud').onclick=abrirEd;
+$('hudTam').oninput=e=>{cfg.s=e.target.value/100;tam();aplica(true)};
+$('hudRes').onclick=()=>{cfg.s=1;cfg[B.classList.contains('land')?'l':'p']={};tam();aplica(true)};
+$('hudCan').onclick=()=>{cfg=JSON.parse(snap);sairEd()};
+$('hudSal').onclick=()=>{try{localStorage.setItem(CH,JSON.stringify(cfg))}catch(e){}sairEd()};
+
+// arrastar: em modo de edição os botões não mandam comando para o jogo
+document.addEventListener('pointerdown',e=>{
+  if(!B.classList.contains('edHud'))return;
+  const t=e.target.closest&&e.target.closest('.lado button,#som');if(!t)return;
+  e.preventDefault();e.stopPropagation();
+  const id=t.id==='som'?'som':t.dataset.k,q=pos()[id]||[0,0];
+  drag={id,t,x:e.clientX,y:e.clientY,ox:num(q[0]),oy:num(q[1]),pid:e.pointerId};
+  try{t.setPointerCapture(e.pointerId)}catch(_){}
+},true);
+document.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.pid)return;
+  const q=[Math.round(drag.ox+e.clientX-drag.x),Math.round(drag.oy+e.clientY-drag.y)];
+  pos()[drag.id]=q;vars(drag.t,q);cabe(drag.t,drag.id,true);
+},true);
+const solta=e=>{if(drag&&e.pointerId===drag.pid)drag=null};
+document.addEventListener('pointerup',solta,true);document.addEventListener('pointercancel',solta,true);
+document.addEventListener('click',e=>{if(B.classList.contains('edHud')&&e.target.closest&&e.target.closest('.lado button,#som')){e.stopPropagation();e.preventDefault()}},true);
+
+// reaplica ao girar a tela
+new MutationObserver(()=>aplica(B.classList.contains('edHud'))).observe(B,{attributes:true,attributeFilter:['class']});
+addEventListener('resize',()=>setTimeout(()=>aplica(B.classList.contains('edHud')),300));
+aplica();addEventListener('load',()=>aplica());
 })();
 </script>
 </body>
