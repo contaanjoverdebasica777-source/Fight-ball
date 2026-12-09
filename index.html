@@ -7,10 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1b1733">
-<title>Rebate Pixel 1v1</title>
+<title>Fight Ball</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%E2%9A%94%EF%B8%8F%3C/text%3E%3C/svg%3E">
-<meta name="description" content="Rebate Pixel: duelo de rebatidas em pixel art. Suba de patente, gire a roleta e entre no ranking!">
-<meta property="og:title" content="Rebate Pixel 1v1">
+<meta name="description" content="Fight Ball: duelo de rebatidas em pixel art. Suba de patente, gire a roleta e entre no ranking!">
+<meta property="og:title" content="Fight Ball">
 <meta property="og:description" content="Duelo de rebatidas em pixel art. Suba de patente e entre no ranking!">
 
 <style>
@@ -310,7 +310,7 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
   </header>
   <main class="palco2">
     <section class="heroi">
-      <h1 id="titulo">REBATE PIXEL</h1>
+      <h1 id="titulo">FIGHT BALL</h1>
       <div id="resultado"></div>
       <canvas id="vitrine"></canvas>
       <div id="placa"></div><div id="eqArma"></div><div id="eqHab"></div>
@@ -1121,7 +1121,7 @@ let ultimo=0,acumulado=0;
 // ---------- ONLINE (1 contra 1) ----------
 // O host (azul, esquerda) roda a partida e manda o estado ~30x por segundo.
 // O convidado (vermelho, direita) só manda as teclas e desenha o que recebe.
-const SERVIDOR=(/^(localhost|127\.|192\.168\.)/.test(location.hostname)||location.hostname.endsWith('workers.dev'))?location.host:'bolajogo.jajsjjanaja732.workers.dev';
+const SERVIDOR=(/^(localhost|127\.|192\.168\.)/.test(location.hostname)||location.hostname.endsWith('workers.dev'))?location.host:'fight-ball.jajsjjanaja732.workers.dev';
 const WSB=(location.protocol==='http:'&&/^(localhost|127\.|192\.168\.)/.test(location.hostname)?'ws://':'wss://')+SERVIDOR;
 function envia(o){if(net&&net.ws&&net.ws.readyState===1)try{net.ws.send(JSON.stringify(o))}catch(e){}}
 function netFechar(){
