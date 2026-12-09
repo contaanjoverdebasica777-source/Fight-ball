@@ -2065,7 +2065,7 @@ function vsCard(j,mini){
   const nm=document.createElement('div');nm.className='vsN';nm.textContent=j.nome||'Jogador';d.append(nm);
   if(j.pr!=null&&isFinite(j.pr)){
     const k=patenteDe(j.pr|0),P=PATENTES[k],r=document.createElement('div');r.className='vsR';
-    const ins=insignia(k),c2=document.createElement('canvas');c2.width=ins.width;c2.height=ins.height;c2.getContext('2d').drawImage(ins,0,0);c2.style.height='20px';c2.style.width=(ins.width/ins.height*20)+'px';
+    const c2=document.createElement('img');c2.alt='';c2.src=insignia(k);c2.style.height='20px';
     const tx=document.createElement('span');tx.textContent=P.n;tx.style.color=P.c[0];r.append(c2,tx);d.append(r);
     const pr=document.createElement('small');pr.textContent=(j.pr|0)+' PR';d.append(pr);
   }

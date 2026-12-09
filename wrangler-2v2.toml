@@ -1,6 +1,7 @@
 name = "fight-ball-2v2"
 main = "worker-2v2.js"
 compatibility_date = "2024-11-01"
+workers_dev = true
 
 [[durable_objects.bindings]]
 name = "FILA"
@@ -9,6 +10,13 @@ class_name = "Fila"
 [[durable_objects.bindings]]
 name = "SALA"
 class_name = "Sala"
+
+# ranking do servidor 1v1 (worker "fight-ball"): a sala 2v2 grava o PR lá.
+# Publique o fight-ball antes deste.
+[[durable_objects.bindings]]
+name = "RANK"
+class_name = "Rank"
+script_name = "fight-ball"
 
 [[migrations]]
 tag = "v1"
