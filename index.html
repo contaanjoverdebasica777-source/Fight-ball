@@ -1642,8 +1642,9 @@ function envia(o){
   const dc=net.dc, rapido=o.t==='s'||o.t==='i'||o.t==='pg'||o.t==='po';
   if(net.n4)return envia4(o,rapido);
   try{
-    if(rapido&&dc&&dc.readyState==='open'&&net.rota!=='w'){dc.send(JSON.stringify(o));return}
-    if(net.ws&&net.ws.readyState===1)net.ws.send(JSON.stringify(o));
+    const vol=o.t==='s'||o.t==='i'; // estado/teclas: se já tem fila parada na rede, pula este (o próximo é mais novo e substitui)
+    if(rapido&&dc&&dc.readyState==='open'&&net.rota!=='w'){if(vol&&dc.bufferedAmount>6000)return;dc.send(JSON.stringify(o));return}
+    if(net.ws&&net.ws.readyState===1){if(vol&&net.ws.bufferedAmount>4000)return;net.ws.send(JSON.stringify(o))}
   }catch(e){}
 }
 function netFechar(){
@@ -1900,7 +1901,7 @@ function envia4(o,rapido){
       if(net.role===0){ws=false;for(let k=1;k<4;k++){const d=net.dcs[k];if(d&&d.readyState==='open')d.send(s);else if(!net.bots[k])ws=true}}
       else{const d=net.dcs[0];if(d&&d.readyState==='open'){d.send(s);ws=false}}
     }
-    if(ws&&net.ws&&net.ws.readyState===1)net.ws.send(s);
+    if(ws&&net.ws&&net.ws.readyState===1&&!((o.t==='s'||o.t==='i')&&net.ws.bufferedAmount>4000))net.ws.send(s);
   }catch(e){}
 }
 function comecarOnline(n,op){
@@ -1924,7 +1925,7 @@ function snap(){
     b:[R(bola.x),R(bola.y),bola.alvo,R(bola.vx),R(bola.vy)],rn:net.rn|0,r:rebatidas,bo:Math.round(bonus*100)/100,pl:placar,e:espera,
     av:aviso?[aviso.txt,aviso.x|0,aviso.y|0,aviso.t,aviso.c]:0,ev:evsPacote(),tr:tremor>0?1:0};
 }
-function hostTick(){if(net&&net.fase==='jogo')envia(snap())}
+function hostTick(){if(net&&net.fase==='jogo'){net.tkS=(net.tkS||0)+1;if(net.tkS%2===0)envia(snap())}} // 30 estados/s (antes 60): metade dos dados, sem fila na rede do celular
 // ---- medidor (ping, quadros, dados por segundo, maior pausa) ----
 const diag={f:0,fps:0,t0:0,msgs:0,mps:0,gmax:0,gshow:0,last:0,tg:0};
 function diagMsg(){const t=performance.now();if(diag.last){const g=t-diag.last;if(g>diag.gmax)diag.gmax=g}diag.last=t;diag.msgs++}
@@ -1967,7 +1968,8 @@ function atualizarGuest(){
   const k=['KeyA','KeyD','KeyW','KeyF'].map(c=>keys[c]?1:0), me=p[net.role];
   net.inps[net.role]=k;
   moverBoneco(me,net.role); // prevê o meu movimento na hora (sem atraso)
-  envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0,dl:Math.round(net.delay||0),q:++net.q,r:net.role});
+  const ks=k.join('');net.tkI=(net.tkI||0)+1;const mudou=ks!==net.ksU;net.ksU=ks;
+  if(mudou||net.tkI%2===0)envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0,dl:Math.round(net.delay||0),q:++net.q,r:net.role});
   const buf=net.buf||(net.buf=[]);
   const rt=performance.now()-(net.off||0)-(net.delay||80);
   while(buf.length>1&&buf[1].ht<=rt){aplicaEstado(buf[1]);buf.shift()}
