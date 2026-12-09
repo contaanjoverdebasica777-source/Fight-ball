@@ -847,9 +847,11 @@ function desenharArma(g,u,wid,img,e){
   };
   const mao=P.mao!==false;
   if(mao){ // braço: do ombro até a mão
-    const dx=o.x-1,dy=o.y+3,n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/1.5));
-    for(let i=0;i<=n;i++)q(1+dx*i/n-2,-3+dy*i/n-2,4,4,'#0d0a1f');
-    for(let i=0;i<=n;i++)q(1+dx*i/n-1,-3+dy*i/n-1,2,2,e.manga||'#ffd2a6');
+    const ax=4,ay=0,dx=o.x-ax,dy=o.y-ay,n=Math.max(1,Math.ceil(Math.hypot(dx,dy)));
+    if(n>2){ // só aparece quando a mão se afasta da mão do próprio boneco
+      for(let i=0;i<=n;i++)q(ax+dx*i/n-1,ay+dy*i/n-1,3,3,'#0d0a1f');
+      for(let i=0;i<=n;i++)q(ax+dx*i/n,ay+dy*i/n,1,1,e.manga||'#ffd2a6');
+    }
   }
   // rastro do golpe
   if(e.est==='bater'&&P.R){
@@ -889,7 +891,7 @@ function desenharArma(g,u,wid,img,e){
     g.globalAlpha=1;
   }
   // mão por cima do cabo
-  if(mao){q(o.x-2,o.y-2,4,4,'#0d0a1f');q(o.x-1,o.y-1,3,3,'#ffd2a6')}
+  if(mao){q(o.x-1,o.y-1,3,3,'#0d0a1f');q(o.x,o.y,1,2,'#ffd2a6');q(o.x+1,o.y,1,1,'#ffd2a6')}
   g.restore();
 }
 function espada(j){
