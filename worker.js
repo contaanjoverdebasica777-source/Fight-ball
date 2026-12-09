@@ -1,4 +1,5 @@
 // Rebate Pixel - servidor online (Cloudflare Worker + Durable Objects)
+// Toda a comunicação por WebSocket é binária (sem JSON); só a API HTTP do ranking usa JSON.
 // /ws/queue      -> Lobby (fila de busca de partida)
 // /ws/room/<id>  -> Room (sala de uma partida, repassa mensagens entre os 2 jogadores)
 // /ws/chat        -> Chat (chat global da tela inicial; usa hibernação, então não gasta enquanto ninguém fala)
@@ -6,7 +7,36 @@
 // qualquer outra rota -> o proprio jogo (index.html)
 import page from './index.html';
 
-const J = (o) => JSON.stringify(o);
+const J = (o) => JSON.stringify(o); // só para as respostas HTTP do ranking
+// ---------- protocolo binário (igual ao do cliente; ver index.html) ----------
+const TE = new TextEncoder(), TD = new TextDecoder();
+class BW {
+  constructor(n = 64) { this.u = new Uint8Array(n); this.d = new DataView(this.u.buffer); this.o = 0; }
+  g(n) { if (this.o + n > this.u.length) { const u = new Uint8Array(Math.max(this.u.length * 2, this.o + n)); u.set(this.u); this.u = u; this.d = new DataView(u.buffer); } }
+  u8(v) { this.g(1); this.d.setUint8(this.o++, v); }
+  i8(v) { this.g(1); this.d.setInt8(this.o++, v); }
+  u16(v) { this.g(2); this.d.setUint16(this.o, v); this.o += 2; }
+  i16(v) { this.g(2); this.d.setInt16(this.o, v); this.o += 2; }
+  u32(v) { this.g(4); this.d.setUint32(this.o, v); this.o += 4; }
+  f64(v) { this.g(8); this.d.setFloat64(this.o, v); this.o += 8; }
+  s(t) { const b = TE.encode(t); this.u16(b.length); this.g(b.length); this.u.set(b, this.o); this.o += b.length; }
+  out() { return this.u.slice(0, this.o).buffer; }
+}
+class BR {
+  constructor(b) { this.d = new DataView(b); this.o = 0; }
+  u8() { return this.d.getUint8(this.o++); }
+  i8() { return this.d.getInt8(this.o++); }
+  u16() { const v = this.d.getUint16(this.o); this.o += 2; return v; }
+  i16() { const v = this.d.getInt16(this.o); this.o += 2; return v; }
+  u32() { const v = this.d.getUint32(this.o); this.o += 4; return v; }
+  f64() { const v = this.d.getFloat64(this.o); this.o += 8; return v; }
+  s() { const n = this.u16(), t = TD.decode(new Uint8Array(this.d.buffer, this.o, n)); this.o += n; return t; }
+}
+// "hi": dados do jogador (skin, arma, nome, pr, fps), usado em hi (cliente->sala) e go (sala->cliente)
+const wHi = (w, h) => { w.s(h.skin || ''); w.s(h.arma || ''); w.s(h.nome || ''); w.u32(h.pr | 0); w.u8(Math.min(255, h.fps | 0)); };
+const rHi = (r) => ({ skin: r.s(), arma: r.s(), nome: r.s(), pr: r.u32(), fps: r.u8() });
+const pk = (t, n) => Uint8Array.of(t, n).buffer; // mensagem de 2 bytes: tipo + número
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST,OPTIONS' };
 const PATS = [0, 100, 250, 450, 700, 1000, 1400, 2000]; // PR de cada patente (igual ao jogo): ninguém cai de patente
 const piso = (pr) => PATS.reduce((a, p) => (pr >= p ? p : a), 0);
@@ -57,14 +87,15 @@ export class Lobby {
     if (this.fila.length) {
       const outro = this.fila.shift();
       const room = crypto.randomUUID();
-      outro.send(J({ t: 'match', room, role: 0 })); // role 0 = host (esquerda, azul)
-      srv.send(J({ t: 'match', room, role: 1 }));   // role 1 = convidado (direita, vermelho)
+      const m = (role) => { const b = new BW(); b.u8(21); b.u8(role); b.s(room); return b.out(); };
+      outro.send(m(0)); // role 0 = host (esquerda, azul)
+      srv.send(m(1));   // role 1 = convidado (direita, vermelho)
     } else {
       this.fila.push(srv);
-      srv.send(J({ t: 'wait', n: this.fila.length }));
+      srv.send(pk(20, this.fila.length));
     }
     srv.addEventListener('message', (ev) => {
-      if (String(ev.data).length < 200 && String(ev.data).includes('ping')) { try { srv.send(J({ t: 'pong', n: this.fila.length })); } catch {} }
+      if (ev.data instanceof ArrayBuffer && ev.data.byteLength === 1 && new Uint8Array(ev.data)[0] === 7) { try { srv.send(pk(22, this.fila.length)); } catch {} }
     });
     const sai = () => { this.fila = this.fila.filter((w) => w !== srv); };
     srv.addEventListener('close', sai);
@@ -94,28 +125,25 @@ export class Room {
     // mede o ping deste jogador até o servidor (5 sondas) para escolher o melhor host
     this.rt[role] = [];
     let ns = 0;
-    const sonda = () => { if (this.s[role] !== srv || ns >= 5) return; try { srv.send(J({ t: 'sp', n: ns++, ts: Date.now() })); } catch {} setTimeout(sonda, 100); };
+    const sonda = () => { if (this.s[role] !== srv || ns >= 5) return; try { const b = new BW(); b.u8(1); b.u8(ns++); b.f64(Date.now()); srv.send(b.out()); } catch {} setTimeout(sonda, 100); };
     sonda();
     srv.addEventListener('message', (ev) => {
-      const txt = String(ev.data);
-      if (txt.length > 16000) return;
-      let m; try { m = JSON.parse(txt); } catch { return; }
-      if (m.t === 'ping') return;
-      if (m.t === 'sq') { const v = Date.now() - m.ts; if (m.n > 0 && isFinite(v) && v >= 0 && v < 5000) this.rt[role].push(v); this.tentaIniciar(); return; }
-      if (m.t === 'res') { this.res[role] = m.v === 1 ? 1 : 0; this.agenda(); return; } // resultado visto por este jogador (não vai para o outro)
-      if (m.t === 'hi') {
-        this.hi[role] = { skin: String(m.skin || '').slice(0, 30), arma: String(m.arma || '').slice(0, 30), nome: String(m.nome || '').slice(0, 20), pr: Math.max(0, Math.min(99999, m.pr | 0)), fps: Math.max(0, Math.min(120, m.fps | 0)) };
-        this.tentaIniciar();
-        return;
-      }
-      const o = this.s[1 - role];
-      if (o && o.readyState === 1) { try { o.send(txt); } catch {} }
+      const d = ev.data;
+      if (!(d instanceof ArrayBuffer) || d.byteLength < 1 || d.byteLength > 16000) return;
+      const t = new Uint8Array(d)[0];
+      if (t >= 8 && t <= 13) { const o = this.s[1 - role]; if (o && o.readyState === 1) { try { o.send(d); } catch {} } return; } // pg, po, rtc, estado, teclas, fim: repassa sem abrir
+      try {
+        const r = new BR(d); r.u8();
+        if (t === 2) { const n = r.u8(), v = Date.now() - r.f64(); if (n > 0 && isFinite(v) && v >= 0 && v < 5000) this.rt[role].push(v); this.tentaIniciar(); } // sq: resposta da sonda de ping
+        else if (t === 5) { this.res[role] = r.u8() === 1 ? 1 : 0; this.agenda(); } // res: resultado visto por este jogador (não vai para o outro)
+        else if (t === 3) { const h = rHi(r); this.hi[role] = { skin: h.skin.slice(0, 30), arma: h.arma.slice(0, 30), nome: h.nome.slice(0, 20), pr: Math.min(99999, h.pr), fps: Math.min(120, h.fps) }; this.tentaIniciar(); } // hi
+      } catch {}
     });
     const sai = () => {
       if (this.s[role] !== srv) return;
       this.s[role] = null;
       const o = this.s[1 - role];
-      if (o && o.readyState === 1) { try { o.send(J({ t: 'sai' })); } catch {} }
+      if (o && o.readyState === 1) { try { o.send(pk(6, 0)); } catch {} }
     };
     srv.addEventListener('close', sai);
     srv.addEventListener('error', sai);
@@ -142,8 +170,9 @@ export class Room {
     this.iniciou = true; this.t0 = Date.now();
     const n0 = this.nota(0), n1 = this.nota(1);
     this.sw = n0 !== null && n1 !== null && n1 + SWAP_MARGIN < n0 ? 1 : 0; // o de conexão claramente melhor vira host
-    a.send(J({ t: 'go', op: this.hi[1], sw: this.sw }));
-    b.send(J({ t: 'go', op: this.hi[0], sw: this.sw }));
+    const go = (h) => { const w = new BW(); w.u8(4); w.u8(this.sw); wHi(w, h); return w.out(); };
+    a.send(go(this.hi[1]));
+    b.send(go(this.hi[0]));
   }
 
   // os dois jogadores contam como a partida terminou; se concordam (ou só um chegou a contar), vale PR
@@ -175,10 +204,14 @@ export class Room {
 const CHAT_MAX_TXT = 140;   // tamanho máximo de uma mensagem
 const CHAT_HIST = 60;       // quantas mensagens ficam guardadas
 const CHAT_ENVIA = 40;      // quantas o jogador recebe ao entrar
+const CHAT_VIDA = 10000;    // quanto tempo uma mensagem fica visível (ms) — o cliente usa o mesmo valor
 const CHAT_GAP = 1200;      // intervalo mínimo entre duas mensagens do mesmo jogador (ms)
 const CHAT_RAJADA = 5;      // no máx. isso de mensagens a cada 15 s
 const limpaChat = (v) => String(v || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_TXT);
 const temLink = (t) => /(https?:|www\.|\b[a-z0-9-]{2,}\.(com|net|org|br|io|gg|xyz|ly|me|tv|co|app|link|info)\b|discord\.gg)/i.test(t.replace(/\s*[.,]\s*/g, '.').replace(/\s+/g, ''));
+
+// uma mensagem do chat: id, uid, nome, pr, texto, hora
+const cw = (w, r) => { w.u32(r.id); w.s(r.u); w.s(r.n); w.u32(r.pr); w.s(r.x); w.f64(r.t); };
 
 export class Chat {
   constructor(ctx, env) {
@@ -196,28 +229,30 @@ export class Chat {
     const [cli, srv] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(srv);
     srv.serializeAttachment({ uid: q.uid, n: q.nome, pr: q.pr | 0, ts: [], h: '' });
+    const agoraH = Date.now();
+    this.sql.exec('DELETE FROM msg WHERE t < ?', agoraH - CHAT_VIDA); // mensagem velha não fica guardada
     const hist = this.sql.exec('SELECT id, u, n, pr, x, t FROM (SELECT * FROM msg ORDER BY id DESC LIMIT ?) ORDER BY id ASC', CHAT_ENVIA).toArray();
-    srv.send(J({ t: 'h', l: hist.map((r) => ({ id: r.id, u: r.u, n: r.n, pr: r.pr, x: r.x, ts: r.t })), on: this.online(null) }));
+    const hw = new BW(256); hw.u8(41); hw.u16(this.online(null)); hw.u16(hist.length);
+    for (const r of hist) { cw(hw, r); hw.u32(agoraH - r.t); } // no fim de cada mensagem: idade dela (ms)
+    srv.send(hw.out());
     this.avisaOnline(srv, null);
     return new Response(null, { status: 101, webSocket: cli });
   }
   online(fora) { const s = new Set(); for (const w of this.ctx.getWebSockets()) { if (w === fora) continue; const a = w.deserializeAttachment(); if (a && a.uid) s.add(a.uid); } return s.size; }
-  avisaOnline(pular, fora) { const n = this.online(fora), msg = J({ t: 'on', n }); for (const w of this.ctx.getWebSockets()) { if (w === pular) continue; try { w.send(msg); } catch {} } }
+  avisaOnline(pular, fora) { const n = this.online(fora), mw = new BW(4); mw.u8(43); mw.u16(n); const msg = mw.out(); for (const w of this.ctx.getWebSockets()) { if (w === pular) continue; try { w.send(msg); } catch {} } }
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== 'string' || raw.length > 600) return;
-    let m; try { m = JSON.parse(raw); } catch { return; }
-    if (!m || m.t !== 'm') return;
+    if (typeof raw === 'string' || raw.byteLength < 2 || raw.byteLength > 600 || new Uint8Array(raw)[0] !== 40) return; // só aceita mensagem binária de chat
     const a = ws.deserializeAttachment(); if (!a || !a.uid) return;
-    const x = limpaChat(m.x); if (!x) return;
+    const x = limpaChat(TD.decode(new Uint8Array(raw, 1))); if (!x) return;
     const agora = Date.now(), ts = (a.ts || []).filter((v) => agora - v < 15000);
-    const erro = (e) => { try { ws.send(J({ t: 'err', e })); } catch {} };
-    if ((ts.length && agora - ts[ts.length - 1] < CHAT_GAP) || ts.length >= CHAT_RAJADA) return erro('rapido');
-    if (a.h && a.h === x.toLowerCase()) return erro('repetida');
-    if (temLink(x)) return erro('link');
+    const erro = (e) => { try { ws.send(pk(44, e)); } catch {} }; // 0 rápido, 1 repetida, 2 link
+    if ((ts.length && agora - ts[ts.length - 1] < CHAT_GAP) || ts.length >= CHAT_RAJADA) return erro(0);
+    if (a.h && a.h === x.toLowerCase()) return erro(1);
+    if (temLink(x)) return erro(2);
     ts.push(agora); a.ts = ts; a.h = x.toLowerCase(); ws.serializeAttachment(a);
     const id = this.sql.exec('INSERT INTO msg (u, n, pr, x, t) VALUES (?, ?, ?, ?, ?) RETURNING id', a.uid, a.n, a.pr, x, agora).one().id;
     this.sql.exec('DELETE FROM msg WHERE id <= ?', id - CHAT_HIST);
-    const out = J({ t: 'm', id, u: a.uid, n: a.n, pr: a.pr, x, ts: agora });
+    const ow = new BW(); ow.u8(42); cw(ow, { id, u: a.uid, n: a.n, pr: a.pr, x, t: agora }); const out = ow.out();
     for (const w of this.ctx.getWebSockets()) { try { w.send(out); } catch {} }
   }
   async webSocketClose(ws) { try { ws.close(1000, 'ok'); } catch {} this.avisaOnline(ws, ws); }

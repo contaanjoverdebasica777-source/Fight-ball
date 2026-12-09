@@ -361,6 +361,9 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
 .cm{max-width:86%;align-self:flex-start;padding:6px 10px 7px;text-align:left;font-size:13px;line-height:1.3;overflow-wrap:anywhere;background:#4a3a80;border:2px solid #0d0a1f;border-radius:12px;box-shadow:inset 0 -3px #2d2654;user-select:text;-webkit-user-select:text}
 .cm b{display:block;margin-bottom:1px;font-size:11px;text-shadow:1px 1px #0d0a1f;cursor:pointer}
 .cm.eu{align-self:flex-end;background:#2f8f4a;box-shadow:inset 0 -3px #1d5c33}
+.cm{transition:opacity .6s,transform .6s,max-height .6s,margin .6s,padding .6s}
+.cm.some{opacity:0;transform:scale(.92);max-height:0;margin:-3px 0;padding-top:0;padding-bottom:0;overflow:hidden;border-width:0}
+#chatLista:empty::before{content:'As mensagens somem depois de alguns segundos.';align-self:center;padding:2px;font-size:11px;color:#b9aee0}
 .cm.sis{align-self:center;max-width:100%;text-align:center;font-size:11px;color:#b9aee0;background:none;border:0;box-shadow:none;padding:2px}
 #chatEstado{width:100%;max-width:560px;min-height:16px;margin:0 auto;font-size:11px;text-align:center;color:#ffc233}
 .chatForm{display:flex;gap:6px;width:100%;max-width:560px;margin:0 auto}
@@ -760,7 +763,7 @@ function atualizar(){
     }
   }
   p.forEach(moverBoneco);
-  if(online)for(let k=1;k<p.length;k++){const q=net.poss[k];if(q&&p[k]&&!p[k].morto&&!net.bots[k]){p[k].x=q[0];p[k].y=q[1]}} // os convidados mandam onde estão
+  if(online)for(let k=1;k<p.length;k++){const q=net.poss[k];if(q&&p[k]&&!p[k].morto&&!net.bots[k]){const j=p[k],ex=q[0]-j.x,ey=q[1]-j.y;if(j.suavH===undefined||Math.hypot(ex,ey)>60){j.x=q[0];j.y=q[1]}else{j.x+=ex*.4;j.y+=ey*.4}j.suavH=1}} // os convidados mandam onde estão
   if(aviso&&!--aviso.t)aviso=null;
   faiscas=faiscas.filter(f=>(f.x+=f.vx,f.y+=f.vy,--f.t>0));
   if(tremor>0)tremor--;
@@ -1655,7 +1658,7 @@ const pctPR=pr=>{const k=patenteDe(pr),nx=PATENTES[k+1];return nx?(pr-PATENTES[k
 function finalizar(v){
   const on=online&&net, guest=on&&net.role>0;
   if(on&&!guest)envia({t:'fim',v,pl:placar,e:net.n4?net.st:est2});
-  if(on&&net.ws&&net.ws.readyState===1){try{net.ws.send(JSON.stringify({t:'res',v}))}catch(e){}} // conta ao servidor quem ganhou (o servidor é quem muda o PR)
+  if(on&&net.ws&&net.ws.readyState===1){try{net.ws.send(pack({t:'res',v},net.n4))}catch(e){}} // conta ao servidor quem ganhou (o servidor é quem muda o PR)
   const win=on?v===net.role%2:v===0,base=treino?0:win?(dupla?35:30):-10,bonus=treino?0:Math.min(20,est.perf*2+est.combo);
   const moedasPartida=dados.moedas-estIni.m,duracao=Math.max(1,Math.round((performance.now()-estIni.t)/1000));
   const antes=dados.pontos,ra=patenteDe(antes),posA=rk.pos||0,partida=on?net.room:'';
@@ -1832,14 +1835,110 @@ let lastN4=false;
 const SERVIDOR2='fight-ball-2v2.jajsjjanaja732.workers.dev', WSB2='wss://'+SERVIDOR2;
 const WSB=(location.protocol==='http:'&&/^(localhost|127\.|192\.168\.)/.test(location.hostname)?'ws://':'wss://')+SERVIDOR;
 const HTTPB=WSB.replace(/^ws/,'http');
+// ---------- protocolo binário (1 contra 1): [tipo u8][campos em big-endian]. Sem JSON. ----------
+// 1 sp, 2 sq, 3 hi, 4 go, 5 res, 6 sai, 7 ping | 8 pg, 9 po, 10 rtc, 11 s, 12 i, 13 fim (8-13 a sala só repassa)
+// fila: 20 wait, 21 match, 22 pong | chat: 40 msg(cli), 41 histórico, 42 msg, 43 online, 44 erro
+// posições vão como inteiros (décimos de pixel, int16): 4 a 6 bytes a menos por número que texto
+const TE = new TextEncoder(), TD = new TextDecoder();
+class BW {
+  constructor(n = 64) { this.u = new Uint8Array(n); this.d = new DataView(this.u.buffer); this.o = 0; }
+  g(n) { if (this.o + n > this.u.length) { const u = new Uint8Array(Math.max(this.u.length * 2, this.o + n)); u.set(this.u); this.u = u; this.d = new DataView(u.buffer); } }
+  u8(v) { this.g(1); this.d.setUint8(this.o++, v); }
+  i8(v) { this.g(1); this.d.setInt8(this.o++, v); }
+  u16(v) { this.g(2); this.d.setUint16(this.o, v); this.o += 2; }
+  i16(v) { this.g(2); this.d.setInt16(this.o, v); this.o += 2; }
+  u32(v) { this.g(4); this.d.setUint32(this.o, v); this.o += 4; }
+  f64(v) { this.g(8); this.d.setFloat64(this.o, v); this.o += 8; }
+  s(t) { const b = TE.encode(t); this.u16(b.length); this.g(b.length); this.u.set(b, this.o); this.o += b.length; }
+  out() { return this.u.slice(0, this.o).buffer; }
+}
+class BR {
+  constructor(b) { this.d = new DataView(b); this.o = 0; }
+  u8() { return this.d.getUint8(this.o++); }
+  i8() { return this.d.getInt8(this.o++); }
+  u16() { const v = this.d.getUint16(this.o); this.o += 2; return v; }
+  i16() { const v = this.d.getInt16(this.o); this.o += 2; return v; }
+  u32() { const v = this.d.getUint32(this.o); this.o += 4; return v; }
+  f64() { const v = this.d.getFloat64(this.o); this.o += 8; return v; }
+  s() { const n = this.u16(), t = TD.decode(new Uint8Array(this.d.buffer, this.o, n)); this.o += n; return t; }
+}
+// "hi": dados do jogador (skin, arma, nome, pr, fps), usado em hi (cliente->sala) e go (sala->cliente)
+const wHi = (w, h) => { w.s(h.skin || ''); w.s(h.arma || ''); w.s(h.nome || ''); w.u32(h.pr | 0); w.u8(Math.min(255, h.fps | 0)); };
+const rHi = (r) => ({ skin: r.s(), arma: r.s(), nome: r.s(), pr: r.u32(), fps: r.u8() });
+const pack = (o, n4) => n4 ? JSON.stringify(o) : cod(o); // 2 contra 2 ainda usa o servidor antigo (JSON)
+function cod(o) {
+  const w = new BW(), F = (v) => Math.round(v * 10);
+  switch (o.t) {
+    case 'ping': w.u8(7); break;
+    case 'sq': w.u8(2); w.u8(o.n); w.f64(o.ts); break;
+    case 'hi': w.u8(3); wHi(w, o); break;
+    case 'res': w.u8(5); w.u8(o.v); break;
+    case 'pg': case 'po': w.u8(o.t === 'pg' ? 8 : 9); w.f64(o.ts); w.u8(o.r | 0); w.u8(o.c === 'w' ? 1 : o.c === 'd' ? 2 : 0); break;
+    case 'rtc': {
+      const k = o.k === 'offer' ? 0 : o.k === 'answer' ? 1 : 2; w.u8(10); w.u8(k);
+      if (k < 2) w.s(o.d.sdp || ''); else { w.s(o.d.candidate || ''); w.s(o.d.sdpMid || ''); w.u16(o.d.sdpMLineIndex == null ? 65535 : o.d.sdpMLineIndex); }
+      break;
+    }
+    case 'i': w.u8(12); w.u8(o.k[0] | o.k[1] << 1 | o.k[2] << 2 | o.k[3] << 3); w.i16(F(o.x)); w.i16(F(o.y)); w.u16(o.rn); w.u16(o.dl); w.u32(o.q); w.u8(o.r); break;
+    case 'fim': w.u8(13); w.u8(o.v); w.u8(o.pl[0]); w.u8(o.pl[1]); w.u16(o.e.reb | 0); w.u16(o.e.perf | 0); w.u16(o.e.combo | 0); break;
+    case 's': { // estado da partida (host -> convidado): ~40 bytes em vez de ~400 de JSON
+      w.u8(11); w.f64(o.ht); w.u8(o.p.length);
+      for (const a of o.p) { w.i16(F(a[0])); w.i16(F(a[1])); w.i16(F(a[5])); w.i16(F(a[11])); w.i8(a[2]); w.u8(a[4] | a[7] << 1); w.i16(a[3]); w.u16(a[6]); w.i16(a[8]); w.i16(a[9]); w.i16(a[10]); }
+      const b = o.b; w.i16(F(b[0])); w.i16(F(b[1])); w.u8(b[2]); w.i16(F(b[3])); w.i16(F(b[4]));
+      w.u16(o.rn); w.u16(o.r); w.u16(Math.round(o.bo * 100)); w.u8(o.pl[0]); w.u8(o.pl[1]); w.u8(o.e | 0); w.u8((o.tr ? 1 : 0) | (o.av ? 2 : 0));
+      if (o.av) { w.s(o.av[0]); w.i16(o.av[1]); w.i16(o.av[2]); w.u8(o.av[3]); w.s(o.av[4]); }
+      w.u8(o.ev.length); for (const e of o.ev) { w.u32(e[0]); if (e[1] === 'h') { w.u8(1); w.i16(e[2]); w.i16(e[3]); w.u8(e[4]); } else w.u8(0); }
+      break;
+    }
+    case 'm': { const b = TE.encode(o.x), u = new Uint8Array(b.length + 1); u[0] = 40; u.set(b, 1); return u.buffer; } // chat
+  }
+  return w.out();
+}
+function dec(buf) {
+  const r = new BR(buf), t = r.u8();
+  switch (t) {
+    case 1: return { t: 'sp', n: r.u8(), ts: r.f64() };
+    case 4: { const sw = r.u8(); return { t: 'go', sw, op: rHi(r) }; }
+    case 6: return { t: 'sai' };
+    case 8: case 9: { const ts = r.f64(), rr = r.u8(), c = r.u8(); return { t: t === 8 ? 'pg' : 'po', ts, r: rr, c: c === 1 ? 'w' : c === 2 ? 'd' : undefined }; }
+    case 10: {
+      const k = r.u8();
+      if (k < 2) return { t: 'rtc', k: k ? 'answer' : 'offer', d: { type: k ? 'answer' : 'offer', sdp: r.s() } };
+      const candidate = r.s(), sdpMid = r.s(), i = r.u16(); return { t: 'rtc', k: 'ice', d: { candidate, sdpMid, sdpMLineIndex: i === 65535 ? null : i } };
+    }
+    case 12: { const b = r.u8(), x = r.i16() / 10, y = r.i16() / 10; return { t: 'i', k: [b & 1, b >> 1 & 1, b >> 2 & 1, b >> 3 & 1], x, y, rn: r.u16(), dl: r.u16(), q: r.u32(), r: r.u8() }; }
+    case 13: return { t: 'fim', v: r.u8(), pl: [r.u8(), r.u8()], e: { reb: r.u16(), perf: r.u16(), combo: r.u16() } };
+    case 11: {
+      const ht = r.f64(), n = r.u8(), p = [];
+      for (let i = 0; i < n; i++) { const x = r.i16() / 10, y = r.i16() / 10, vy = r.i16() / 10, mov = r.i16() / 10, dir = r.i8(), f = r.u8(), golpe = r.i16(), ciclo = r.u16(), rec = r.i16(), at = r.i16(), pouso = r.i16(); p.push([x, y, dir, golpe, f & 1, vy, ciclo, f >> 1 & 1, rec, at, pouso, mov]); }
+      const b = [r.i16() / 10, r.i16() / 10, r.u8(), r.i16() / 10, r.i16() / 10];
+      const rn = r.u16(), re = r.u16(), bo = r.u16() / 100, pl = [r.u8(), r.u8()], e = r.u8(), fl = r.u8();
+      const av = fl & 2 ? [r.s(), r.i16(), r.i16(), r.u8(), r.s()] : 0;
+      const nev = r.u8(), ev = []; for (let i = 0; i < nev; i++) { const id = r.u32(); ev.push(r.u8() ? [id, 'h', r.i16(), r.i16(), r.u8()] : [id, 'p']); }
+      return { t: 's', ht, p, b, rn, r: re, bo, pl, e, av, ev, tr: fl & 1 };
+    }
+    case 20: return { t: 'wait', n: r.u8() };
+    case 22: return { t: 'pong', n: r.u8() };
+    case 21: { const role = r.u8(); return { t: 'match', role, room: r.s() }; }
+    case 41: case 42: {
+      const cm = () => ({ t: 'm', id: r.u32(), u: r.s(), n: r.s(), pr: r.u32(), x: r.s(), ts: r.f64() });
+      if (t === 42) return cm();
+      const on = r.u16(), c = r.u16(), l = []; for (let i = 0; i < c; i++) { const m = cm(); m.a = r.u32(); l.push(m); }
+      return { t: 'h', on, l };
+    }
+    case 43: return { t: 'on', n: r.u16() };
+    case 44: return { t: 'err', e: ['rapido', 'repetida', 'link'][r.u8()] };
+  }
+  return null;
+}
 function envia(o){
   if(!net)return;
   const dc=net.dc, rapido=o.t==='s'||o.t==='i'||o.t==='pg'||o.t==='po';
   if(net.n4)return envia4(o,rapido);
   try{
-    const vol=o.t==='s'||o.t==='i'; // estado/teclas: se já tem fila parada na rede, pula este (o próximo é mais novo e substitui)
-    if(rapido&&dc&&dc.readyState==='open'&&net.rota!=='w'){if(vol&&dc.bufferedAmount>6000)return;dc.send(JSON.stringify(o));return}
-    if(net.ws&&net.ws.readyState===1){if(vol&&net.ws.bufferedAmount>4000)return;net.ws.send(JSON.stringify(o))}
+    const vol=o.t==='s'||o.t==='i',d=cod(o); // estado/teclas: se já tem fila parada na rede, pula este (o próximo é mais novo e substitui)
+    if(rapido&&dc&&dc.readyState==='open'&&net.rota!=='w'){if(vol&&dc.bufferedAmount>6000)return;dc.send(d);return}
+    if(net.ws&&net.ws.readyState===1){if(vol&&net.ws.bufferedAmount>4000)return;net.ws.send(d)}
   }catch(e){}
 }
 function netFechar(){
@@ -1959,6 +2058,7 @@ function buscar(n4){
   buscaTela('Conectando…','',false);
   let ws;
   try{ws=n.ws=new WebSocket(n4?WSB2+'/ws/queue?skin='+encodeURIComponent(dados.skin)+'&arma='+encodeURIComponent(dados.espada)+'&nome='+encodeURIComponent(dados.nome||'')+'&pr='+(dados.pontos|0):WSB+'/ws/queue')}catch(e){return buscaTela('Sem conexão','Não deu para abrir o servidor online.',true)}
+  if(!n4)ws.binaryType='arraybuffer';
   ws.onopen=()=>{
     buscaTela('Buscando oponente…','',false);
     n.ping=setInterval(()=>envia({t:'ping'}),15000);
@@ -1970,7 +2070,8 @@ function buscar(n4){
     },1000);
   };
   ws.onmessage=e=>{
-    let m;try{m=JSON.parse(e.data)}catch(x){return}
+    let m;try{m=n.n4?JSON.parse(e.data):dec(e.data)}catch(x){return}
+    if(!m)return;
     if(m.t==='wait'||m.t==='pong')n.fila=m.n||0;
     else if(m.t==='match'&&n.fase==='busca'){n.fase='sala';clearInterval(n.ping);clearInterval(n.tm);try{ws.close()}catch(x){}n.ops=m.ops;entrarSala(n,m)}
   };
@@ -1979,10 +2080,12 @@ function buscar(n4){
 function entrarSala(n,m){
   n.role=m.role;n.room=m.room;buscaTela('Oponente encontrado!','Entrando na partida…',false);
   const ws=n.ws=new WebSocket((n.n4?WSB2:WSB)+'/ws/room/'+m.room+'?role='+m.role+'&uid='+dados.uid+'&tok='+dados.tok);
+  if(!n.n4)ws.binaryType='arraybuffer';
   ws.onopen=()=>{if(!n.n4)envia({t:'hi',skin:dados.skin,arma:dados.espada,nome:dados.nome,pr:dados.pontos|0,fps:diag.fps|0});n.ping=setInterval(()=>envia({t:'ping'}),15000);n.pg=setInterval(()=>n.n4?envia({t:'pg',ts:performance.now(),r:n.role}):pingaDois(n),1000);n.limite=setTimeout(()=>{if(net===n&&n.fase==='sala'){netFechar();buscaTela('Oponente não entrou','Tente buscar de novo.',true)}},10000)};
   ws.onmessage=e=>{
-    let o;try{o=JSON.parse(e.data)}catch(x){return}
-    if(o.t==='sp'){try{ws.send(JSON.stringify({t:'sq',n:o.n,ts:o.ts}))}catch(x){}return} // sonda do servidor (mede meu ping para escolher o host)
+    let o;try{o=n.n4?JSON.parse(e.data):dec(e.data)}catch(x){return}
+    if(!o)return;
+    if(o.t==='sp'){try{ws.send(pack({t:'sq',n:o.n,ts:o.ts},n.n4))}catch(x){}return} // sonda do servidor (mede meu ping para escolher o host)
     if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';if(o.sw&&!n.n4)n.role=1-n.role;versusTela(n,o.op||{},()=>{comecarOnline(n,o.op||{});n.n4?iniciaP2P4(n):iniciaP2P(n)})}
     else if(o.t==='rtc')n.n4?sinalP2P4(n,o):sinalP2P(n,o);
     else trata(n,o,'w');
@@ -1991,8 +2094,8 @@ function entrarSala(n,m){
 }
 function enviaCanal(n,o,c){
   try{
-    if(c==='d'){if(n.dc&&n.dc.readyState==='open')n.dc.send(JSON.stringify(o))}
-    else if(n.ws&&n.ws.readyState===1)n.ws.send(JSON.stringify(o));
+    if(c==='d'){if(n.dc&&n.dc.readyState==='open')n.dc.send(cod(o))}
+    else if(n.ws&&n.ws.readyState===1)n.ws.send(cod(o));
   }catch(e){}
 }
 // mede o ping direto (P2P) e pelo servidor ao mesmo tempo e usa o mais rápido (com folga para não ficar trocando)
@@ -2047,9 +2150,10 @@ function iniciaP2P(n){
   }
 }
 function canalP2P(n,dc){
+  dc.binaryType='arraybuffer';
   dc.onopen=()=>{if(net===n&&n.fase==='jogo'){n.dc=dc;n.via='p2p'}};
   dc.onclose=()=>{if(n.dc===dc){n.dc=null;n.via='servidor'}};
-  dc.onmessage=e=>{let o;try{o=JSON.parse(e.data)}catch(x){return}trata(n,o,'d')};
+  dc.onmessage=e=>{let o;try{o=dec(e.data)}catch(x){return}if(o)trata(n,o,'d')};
 }
 function sinalP2P(n,o){
   const pc=n.pc;if(!pc)return;
@@ -2249,6 +2353,7 @@ requestAnimationFrame(loop);
 // ---------- chat global da tela inicial ----------
 (()=>{
 const lista=$('chatLista'),entrada=$('chatIn'),painel=$('chat'),btn=$('verChat');
+const VIDA=10000; // ms que a mensagem fica na tela (igual ao CHAT_VIDA do worker)
 let ws=null,tPing=0,tRec=0,tent=0,tErro=0,aberto=false,naoLidas=0,ultimoId=0,primeira=true,connUid='',connNome='';
 const menuVisivel=()=>getComputedStyle($('menu')).display!=='none';
 const querOnline=()=>!document.hidden&&menuVisivel();
@@ -2267,11 +2372,20 @@ function bolha(m){
   const t=document.createElement('span');t.textContent=m.x;
   d.append(b,t);return d;
 }
+function padrao(){previa('conversar com jogadores')}
+function expira(d,ms){
+  setTimeout(()=>{
+    d.classList.add('some');
+    setTimeout(()=>{d.remove();if(!lista.querySelector('.cm'))padrao()},650);
+  },Math.max(0,ms));
+}
 function add(m,vivo){
   if(m.id<=ultimoId)return;
   ultimoId=m.id;
+  const resta=VIDA-(m.a|0); // mensagens do histórico já vêm com a idade; sem idade = não mostra
+  if(!vivo&&(m.a===undefined||resta<=0))return;
   const vz=lista.querySelector('.sis');if(vz)vz.remove();
-  lista.append(bolha(m));
+  const el=bolha(m);lista.append(el);expira(el,resta);
   while(lista.children.length>120)lista.firstChild.remove();
   const eu=m.u===dados.uid;
   previa((eu?'Você':m.n)+': '+m.x);
@@ -2280,14 +2394,15 @@ function add(m,vivo){
 }
 
 function receber(ev){
-  if(ev.data==='pong')return;
-  let m;try{m=JSON.parse(ev.data)}catch(e){return}
+  if(typeof ev.data==='string')return; // 'pong' do keep-alive
+  let m;try{m=dec(ev.data)}catch(e){return}
+  if(!m)return;
   if(m.t==='h'){
     // ao (re)conectar o servidor manda o histórico; só conta como novidade o que chegou depois da última vez
     const antigo=ultimoId,vistos=primeira?0:m.l.filter(x=>x.id>antigo&&x.u!==dados.uid).length;
     lista.innerHTML='';ultimoId=0;
     m.l.forEach(x=>add(x,false));
-    if(!m.l.length){sis('Ninguém falou ainda. Seja o primeiro!');previa('seja o primeiro a falar')}
+    if(!lista.querySelector('.cm'))padrao()
     if(!aberto&&vistos){naoLidas+=vistos;badge()}
     primeira=false;$('chatOn').textContent=m.on+(m.on===1?' jogador online':' jogadores online');noFim();
   }else if(m.t==='m'){add(m,true)}
@@ -2300,6 +2415,7 @@ async function conectar(){
   if(!rk.ok){ws=1;const ok=await entrarRank();ws=null;if(!ok)return agenda()} // precisa estar registrado no servidor
   if(ws||!querOnline())return;
   let s;try{s=new WebSocket(WSB+'/ws/chat?uid='+dados.uid+'&tok='+dados.tok)}catch(e){return agenda()}
+  s.binaryType='arraybuffer';
   ws=s;connUid=dados.uid;connNome=dados.nome;
   s.onopen=()=>{tent=0;$('chatEstado').textContent='';clearInterval(tPing);tPing=setInterval(()=>{try{s.send('ping')}catch(e){}},25000)};
   s.onmessage=receber;
@@ -2314,7 +2430,7 @@ function enviar(){
   const x=entrada.value.replace(/\s+/g,' ').trim();
   if(!x)return;
   if(!ws||ws===1||ws.readyState!==1){aviso('Sem conexão com o chat. Tentando de novo…',3000);sincroniza();return}
-  ws.send(JSON.stringify({t:'m',x}));entrada.value='';entrada.focus();
+  ws.send(cod({t:'m',x}));entrada.value='';entrada.focus();
 }
 
 btn.onclick=()=>{
