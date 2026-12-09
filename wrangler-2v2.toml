@@ -1,0 +1,15 @@
+name = "fight-ball-2v2"
+main = "worker-2v2.js"
+compatibility_date = "2024-11-01"
+
+[[durable_objects.bindings]]
+name = "FILA"
+class_name = "Fila"
+
+[[durable_objects.bindings]]
+name = "SALA"
+class_name = "Sala"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Fila", "Sala"]
