@@ -11,13 +11,13 @@ export default {
     const u = new URL(req.url);
     if (u.pathname === '/ws/queue') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('use WebSocket', { status: 426 });
-      return env.LOBBY.get(env.LOBBY.idFromName('global')).fetch(req);
+      return env.LOBBY.get(env.LOBBY.idFromName('global'), { locationHint: 'sam' }).fetch(req);
     }
     if (u.pathname.startsWith('/ws/room/')) {
       const id = u.pathname.split('/')[3] || '';
       if (!/^[0-9a-f-]{36}$/.test(id)) return new Response('sala invalida', { status: 400 });
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('use WebSocket', { status: 426 });
-      return env.ROOM.get(env.ROOM.idFromName(id)).fetch(req);
+      return env.ROOM.get(env.ROOM.idFromName(id), { locationHint: 'sam' }).fetch(req);
     }
     if (u.pathname === '/api/health') return new Response(J({ ok: true }), { headers: { 'content-type': 'application/json' } });
     if (u.pathname === '/' || u.pathname === '/index.html') return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' } });

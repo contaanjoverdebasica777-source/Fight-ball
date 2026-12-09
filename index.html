@@ -465,6 +465,7 @@ function novaBola(){
   if(dupla)p.push(boneco(150,1,'#6fdc7c'),boneco(330,-1,'#ff9a3d'));
   bola={x:240,y:80,vx:0,vy:0,alvo:saque+(dupla&&Math.random()<.5?2:0),idade:0,botErra:false};
   rebatidas=0;bonus=0;espera=60;rastro=[];hab.ativo=0;chinelo=null;
+  if(online&&net){net.rn=(net.rn||0)+1;net.pos=null}
 }
 function comecar(emDupla){
   estIni.t=performance.now();estIni.m=dados.moedas;$('fim').style.display='none';
@@ -528,7 +529,7 @@ function moverBoneco(j,i){
 }
 
 function rebater(j,i){
-  rebatidas++;tremor=8;
+  rebatidas++;tremor=8;bola.gr=0;
   j.acertou=true;
   // perfeito = apertou bater no último instante
   const perfeito=i&&!online?Math.random()<.2:(j.golpe>=9||em('taco'));
@@ -599,6 +600,7 @@ function atualizar(){
     }
   }
   p.forEach(moverBoneco);
+  if(online&&net.pos&&p[1]&&!p[1].morto){p[1].x=net.pos[0];p[1].y=net.pos[1]} // o convidado manda onde está
   if(aviso&&!--aviso.t)aviso=null;
   faiscas=faiscas.filter(f=>(f.x+=f.vx,f.y+=f.vy,--f.t>0));
   if(tremor>0)tremor--;
@@ -615,7 +617,11 @@ function atualizar(){
     const dist=Math.hypot(j.x-bola.x,j.y-10-bola.y);
     if(j.golpe&&dist<(bola.alvo===0?(em('fogo')?46:em('foice')?48:em('taco')?36:24):24)){rebater(j,bola.alvo);continue}
     if(dist<7&&bola.alvo===0&&em('jade')){hab.ativo=0;j.golpe=12;tremor=14;rebater(j,0);continue}
-    if(dist<7)return dupla?eliminar(bola.alvo):ponto(1-bola.alvo%2);
+    if(dist<7){
+      // online: dá um tempinho para o golpe do convidado chegar pela internet
+      if(online&&bola.alvo===1&&(bola.gr=(bola.gr||0)+1/passos)<=(net.graca||3))continue;
+      return dupla?eliminar(bola.alvo):ponto(1-bola.alvo%2);
+    }
   }
   rastro.push([bola.x,bola.y]);if(rastro.length>16)rastro.shift();
 }
@@ -746,6 +752,7 @@ function desenhar(){
   x2.fillStyle='#fff4d6';x2.fillText('x',240,28);
   x2.font='bold 9px monospace';
   x2.fillText('Rebatidas '+rebatidas+'  Vel. '+velocidade().toFixed(1)+'x',240,44);
+  if(online&&net.rtt){x2.font='bold 9px monospace';x2.textAlign='right';x2.fillStyle='#fff4d6bb';x2.fillText(Math.round(net.rtt)+' ms',476,12);x2.textAlign='center'}
   x2.font='bold 14px monospace';
   if(aviso){
     x2.font='bold 16px monospace';x2.textAlign='center';
@@ -1118,7 +1125,7 @@ const SERVIDOR=(/^(localhost|127\.|192\.168\.)/.test(location.hostname)||locatio
 const WSB=(location.protocol==='http:'&&/^(localhost|127\.|192\.168\.)/.test(location.hostname)?'ws://':'wss://')+SERVIDOR;
 function envia(o){if(net&&net.ws&&net.ws.readyState===1)try{net.ws.send(JSON.stringify(o))}catch(e){}}
 function netFechar(){
-  if(net){clearInterval(net.ping);clearInterval(net.tm);net.fase='fim';try{net.ws&&net.ws.close()}catch(e){}}
+  if(net){clearInterval(net.ping);clearInterval(net.pg);clearInterval(net.tm);net.fase='fim';try{net.ws&&net.ws.close()}catch(e){}}
   online=false;
   $('busca').style.display='none';
 }
@@ -1150,11 +1157,16 @@ function buscar(){
 function entrarSala(n,m){
   n.role=m.role;buscaTela('Oponente encontrado!','Entrando na partida…',false);
   const ws=n.ws=new WebSocket(WSB+'/ws/room/'+m.room+'?role='+m.role);
-  ws.onopen=()=>{envia({t:'hi',skin:dados.skin,arma:dados.espada});n.ping=setInterval(()=>envia({t:'ping'}),15000);n.limite=setTimeout(()=>{if(net===n&&n.fase==='sala'){netFechar();buscaTela('Oponente não entrou','Tente buscar de novo.',true)}},10000)};
+  ws.onopen=()=>{envia({t:'hi',skin:dados.skin,arma:dados.espada});n.ping=setInterval(()=>envia({t:'ping'}),15000);n.pg=setInterval(()=>envia({t:'pg',ts:performance.now()}),1000);n.limite=setTimeout(()=>{if(net===n&&n.fase==='sala'){netFechar();buscaTela('Oponente não entrou','Tente buscar de novo.',true)}},10000)};
   ws.onmessage=e=>{
     let o;try{o=JSON.parse(e.data)}catch(x){return}
     if(o.t==='go'&&n.fase==='sala'){clearTimeout(n.limite);n.fase='jogo';comecarOnline(n,o.op||{})}
-    else if(o.t==='i'&&n.role===0&&Array.isArray(o.k))n.inp=o.k.slice(0,4).map(x=>x?1:0);
+    else if(o.t==='i'&&n.role===0&&Array.isArray(o.k)){
+      n.inp=o.k.slice(0,4).map(x=>x?1:0);
+      if(o.rn===n.rn&&isFinite(o.x)&&isFinite(o.y))n.pos=[Math.max(280,Math.min(472,+o.x)),Math.min(CHAO,+o.y)];
+    }
+    else if(o.t==='pg')envia({t:'po',ts:o.ts});
+    else if(o.t==='po'){const v=performance.now()-o.ts;n.rtt=n.rtt?n.rtt*.7+v*.3:v;n.graca=Math.min(10,Math.round(n.rtt/2*.06)+1)}
     else if(o.t==='s'&&n.role===1)aplicaSnap(o);
     else if(o.t==='fim'&&n.role===1&&jogando)fimConvidado(o);
     else if(o.t==='sai'&&jogando&&n.fase==='jogo')oponenteSaiu();
@@ -1173,33 +1185,40 @@ function comecarOnline(n,op){
 function snap(){
   const R=v=>Math.round(v*10)/10;
   return{t:'s',p:p.map(j=>[R(j.x),R(j.y),j.dir,j.golpe|0,j.chao?1:0,R(j.vy),j.ciclo|0,j.morto?1:0,j.recarga|0,j.atordoado|0,j.pouso|0,R(j.mov||0)]),
-    b:[R(bola.x),R(bola.y),bola.alvo],r:rebatidas,bo:Math.round(bonus*100)/100,pl:placar,e:espera,
+    b:[R(bola.x),R(bola.y),bola.alvo,R(bola.vx),R(bola.vy)],rn:net.rn|0,r:rebatidas,bo:Math.round(bonus*100)/100,pl:placar,e:espera,
     av:aviso?[aviso.txt,aviso.x|0,aviso.y|0,aviso.t,aviso.c]:0,ev:evs.splice(0),tr:tremor>0?1:0};
 }
-function hostTick(){if(net&&net.fase==='jogo'&&++net.n%2===0)envia(snap())}
+function hostTick(){if(net&&net.fase==='jogo')envia(snap())}
 function aplicaSnap(m){
   if(!jogando||!p||!bola)return;
   net.alvo=m;
-  m.p.forEach((a,i)=>{const j=p[i];if(!j)return;j.dir=a[2];j.golpe=a[3];j.chao=!!a[4];j.vy=a[5];j.ciclo=a[6];j.morto=!!a[7];j.recarga=a[8];j.atordoado=a[9];j.pouso=a[10];j.mov=a[11]});
+  if(m.rn!==net.rnv){net.rnv=m.rn;const e=p[1];e.x=400;e.y=CHAO;e.vy=0;e.chao=true;e.golpe=0;e.recarga=0}
+  m.p.forEach((a,i)=>{const j=p[i];if(!j)return;
+    if(i!==net.role){j.dir=a[2];j.golpe=a[3];j.chao=!!a[4];j.vy=a[5];j.ciclo=a[6];j.recarga=a[8];j.pouso=a[10];j.mov=a[11]} // o meu boneco eu movo aqui mesmo, sem esperar o servidor
+    j.morto=!!a[7];j.atordoado=a[9]});
   bola.alvo=m.b[2];rebatidas=m.r;bonus=m.bo;placar=m.pl;espera=m.e;
   aviso=m.av?{txt:m.av[0],x:m.av[1],y:m.av[2],t:m.av[3],c:m.av[4]}:null;
   if(m.tr)tremor=Math.max(tremor,6);
   m.ev.forEach(e=>{
     if(e[0]==='h'){
       const tom=500+Math.min(rebatidas,25)*45;nota(tom,.12,'square',.11,tom*1.8);nota(tom*2.5,.18,'triangle',.09,tom);tremor=Math.max(tremor,8);
+      if(e[3]===net.role&&p[net.role])p[net.role].recarga=Math.min(p[net.role].recarga,14);
       const cor=p[e[3]]?p[e[3]].cor:'#fff4d6';
       for(let n=0;n<18;n++)faiscas.push({x:e[1],y:e[2],vx:Math.random()*5-2.5,vy:Math.random()*5-2.5,t:18+Math.random()*12,c:n%2?cor:'#fff4d6'});
     }else if(e[0]==='p')nota(300,.35,'sawtooth',.12,50);
   });
 }
 function atualizarGuest(){
-  const k=['KeyA','KeyD','KeyW','KeyF'].map(c=>keys[c]?1:0), s=k.join('');
-  if(s!==net.ult||++net.n%12===0){net.ult=s;envia({t:'i',k})}
+  const k=['KeyA','KeyD','KeyW','KeyF'].map(c=>keys[c]?1:0), me=p[1];
+  net.inp=k;
+  moverBoneco(me,1); // prevê o meu movimento na hora (sem atraso)
+  envia({t:'i',k,x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,rn:net.rnv||0});
   const m=net.alvo;
   if(m){
-    p.forEach((j,i)=>{const a=m.p[i];if(!a)return;const d=Math.hypot(a[0]-j.x,a[1]-j.y);if(d>60){j.x=a[0];j.y=a[1]}else{j.x+=(a[0]-j.x)*.45;j.y+=(a[1]-j.y)*.45}});
-    const d=Math.hypot(m.b[0]-bola.x,m.b[1]-bola.y);
-    if(d>60){bola.x=m.b[0];bola.y=m.b[1];rastro=[]}else{bola.x+=(m.b[0]-bola.x)*.5;bola.y+=(m.b[1]-bola.y)*.5}
+    const a=m.p[0],j=p[0];
+    if(Math.hypot(a[0]-j.x,a[1]-j.y)>60){j.x=a[0];j.y=a[1]}else{j.x+=(a[0]-j.x)*.6;j.y+=(a[1]-j.y)*.6}
+    const f=Math.min(6,(net.rtt||100)/2*.06), bx=m.b[0]+m.b[3]*f, by=m.b[1]+m.b[4]*f;
+    if(Math.hypot(bx-bola.x,by-bola.y)>60){bola.x=bx;bola.y=by;rastro=[]}else{bola.x+=(bx-bola.x)*.7;bola.y+=(by-bola.y)*.7}
     if(!espera){rastro.push([bola.x,bola.y]);if(rastro.length>16)rastro.shift()}
   }
   faiscas=faiscas.filter(f=>(f.x+=f.vx,f.y+=f.vy,--f.t>0));
