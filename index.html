@@ -326,6 +326,26 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
 .moedas .ic{height:20px}
 .radar b .ic{height:44px}
 .atalho .ic{height:18px}
+
+/* ---- chat global ---- */
+#verChat{position:relative;background:#4cc9f0;box-shadow:inset 0 3px #ffffff66,inset 0 -6px #1f6f99,0 6px #0d0a1f}
+#verChat.novo .badge{display:block}
+#chatPrev{max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chat{display:none;position:fixed;inset:0;z-index:4;flex-direction:column;gap:8px;padding:calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));background:linear-gradient(#171236,#3a2463)}
+#chat,#chat *{touch-action:pan-y}
+#chat input{touch-action:manipulation}
+.chatTopo{display:flex;align-items:center;gap:12px;width:100%;max-width:560px;margin:0 auto}
+.chatTopo h2{margin:0;font-size:18px}
+.chatTopo small{display:block;font-size:11px;color:#b9aee0}
+#chatLista{flex:1;min-height:0;width:100%;max-width:560px;margin:0 auto;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:8px;background:#0d0a1f80;border:3px solid #0d0a1f;border-radius:14px}
+.cm{max-width:86%;align-self:flex-start;padding:6px 10px 7px;text-align:left;font-size:13px;line-height:1.3;overflow-wrap:anywhere;background:#4a3a80;border:2px solid #0d0a1f;border-radius:12px;box-shadow:inset 0 -3px #2d2654;user-select:text;-webkit-user-select:text}
+.cm b{display:block;margin-bottom:1px;font-size:11px;text-shadow:1px 1px #0d0a1f;cursor:pointer}
+.cm.eu{align-self:flex-end;background:#2f8f4a;box-shadow:inset 0 -3px #1d5c33}
+.cm.sis{align-self:center;max-width:100%;text-align:center;font-size:11px;color:#b9aee0;background:none;border:0;box-shadow:none;padding:2px}
+#chatEstado{width:100%;max-width:560px;min-height:16px;margin:0 auto;font-size:11px;text-align:center;color:#ffc233}
+.chatForm{display:flex;gap:6px;width:100%;max-width:560px;margin:0 auto}
+.chatForm input{flex:1;min-width:0;padding:10px 12px;font:inherit;font-size:16px;color:#fff4d6;background:#2d2654;border:3px solid #0d0a1f;border-radius:12px}
+.chatForm .atalho{flex:none;width:auto;padding:8px 14px;background:#3ccf7a;box-shadow:inset 0 3px #ffffff66,inset 0 -6px #1d7a46,0 6px #0d0a1f}
 </style>
 </head>
 <body>
@@ -361,7 +381,10 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
         <button id="abrirLoja" class="atalho"><span data-ic="loja"></span> LOJA<small>skins e espadas</small></button>
         <button id="verRank" class="atalho"><span data-ic="trofeu"></span> RANKING<small id="patPos"></small></button>
       </nav>
-      <button id="verNotas" class="atalho">NOVIDADES<small>notas de atualização</small></button>
+      <nav class="atalhos">
+        <button id="verChat" class="atalho"><span data-ic="balao"></span> CHAT<small id="chatPrev">conversar com jogadores</small><i class="badge" id="chatBadge">0</i></button>
+        <button id="verNotas" class="atalho">NOVIDADES<small>notas de atualização</small></button>
+      </nav>
       <div class="dica">PC: A D andar · W pular · F bater · E poder</div>
     </section>
   </main>
@@ -392,6 +415,12 @@ body.land .fimGrade b{font-size:17px;margin-bottom:0}
     <div class="fimPR" id="fimPR"></div>
     <div class="fimBtns"><button id="fimDeNovo" class="jogar">JOGAR DE NOVO</button><button id="fimMenu" class="atalho">MENU</button></div>
   </div>
+</div>
+<div id="chat">
+  <div class="chatTopo"><button id="voltarChat">Voltar</button><div><h2>Chat</h2><small id="chatOn">conectando…</small></div></div>
+  <div id="chatLista"></div>
+  <div id="chatEstado"></div>
+  <div class="chatForm"><input id="chatIn" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="Escreva uma mensagem…"><button id="chatEnv" class="atalho">ENVIAR</button></div>
 </div>
 <div id="notas"><button id="voltarNotas">Voltar</button><h2>Novidades</h2><div id="listaNotas"></div></div>
 <div id="patentes">
@@ -1017,6 +1046,7 @@ function fazImg(mapa,cores){
 // ---------- ícones em pixel art (nada de emoji) ----------
 const MEDALHA=['..rr..nn..','...rrnn...','....rn....','..oooooo..','.oyyyyyyo.','oywwyyyyYo','oywyyyyyYo','oyyyyyyyYo','.oyyyyYYo.','..oYYYYo..','...oooo...'];
 const ICONES={
+ balao:{m:['.oooooooo.','owwwwwwwwo','owbwbwbwwo','owwwwwwwwo','owwwwwwwwo','.oooowoooo','....owo...','.....o....'],c:{w:'#fff4d6',b:'#4a3a80'}},
  moeda:{m:['..oooo..','.oyyyyo.','oyywyyyo','oywyyyyo','oyyyyyyo','oyyyyggo','.oggggo.','..oooo..'],c:{y:'#ffd23f',w:'#fff7c2',g:'#d9821a'}},
  user:{m:['...oooo...','..osssso..','..osssso..','..osssso..','...oooo...','..obbbbo..','.obbbbbbo.','.obbbbbbo.','.obbbbbbo.','.oooooooo.'],c:{s:'#ffd2a6',b:'#4cc9f0'}},
  loja:{m:['...oooo...','..o....o..','..o....o..','oooooooooo','orrrrrrrro','orrwrrrrro','orrwrrrrro','orrrrrrrro','orrrrrrrro','oooooooooo'],c:{r:'#ff6b6b',w:'#ffc2c2'}},
@@ -1748,7 +1778,7 @@ function comecarOnline(n,op){
   visOn=meu===0?[visP1,vOp]:[vOp,visP1];
   armasOn={id:meu===0?[arM.id,ar.id]:[ar.id,arM.id],img:meu===0?[imgP1,iOp]:[iOp,imgP1]};
   if(n.n4){visOn=[];armasOn={id:[],img:[]};(n.ops||[]).forEach((q,r)=>{if(r===meu){visOn[r]=visP1;armasOn.id[r]=arM.id;armasOn.img[r]=imgP1}else{const s2=SKINS.find(i=>i.id===q.skin)||SKINS[0],a2=LAMINAS.find(i=>i.id===q.arma)||LAMINAS[0];visOn[r]=sprites(s2);armasOn.id[r]=a2.id;armasOn.img[r]=lamina(a2.c,a2.mapa)}})}
-  online=true;evs=[];est2={reb:0,perf:0,combo:0};n.n=0;n.ult='';n.alvo=null;n.buf=[];n.off=undefined;n.jit=0;n.ap0=0;n.dl=0;n.q=0;n.qv=0;n.evh=[];n.eid=0;n.nsn=0;n.eidv=0;n.via='servidor';n.inps=[0,1,2,3].map(()=>[0,0,0,0]);n.poss=[null,null,null,null];n.qvs=[0,0,0,0];n.dls=[0,0,0,0];n.rtts=[0,0,0,0];n.gracas=[3,3,3,3];n.bots=[0,0,0,0];n.st=[0,1,2,3].map(()=>({reb:0,perf:0,combo:0}));
+  online=true;evs=[];est2={reb:0,perf:0,combo:0};n.n=0;n.ult='';n.alvo=null;diag.last=0;diag.gmax=0;diag.gshow=0;n.buf=[];n.off=undefined;n.jit=0;n.ap0=0;n.dl=0;n.q=0;n.qv=0;n.evh=[];n.eid=0;n.nsn=0;n.eidv=0;n.via='servidor';n.inps=[0,1,2,3].map(()=>[0,0,0,0]);n.poss=[null,null,null,null];n.qvs=[0,0,0,0];n.dls=[0,0,0,0];n.rtts=[0,0,0,0];n.gracas=[3,3,3,3];n.bots=[0,0,0,0];n.st=[0,1,2,3].map(()=>({reb:0,perf:0,combo:0}));
   $('busca').style.display='none';
   comecar(false);
 }
@@ -1775,7 +1805,9 @@ function chegouSnap(m){
   const t=performance.now();
   if(m.rn!==net.rnv){net.rnv=m.rn;const e=p[net.role];e.x=[80,400,150,330][net.role];e.y=CHAO;e.vy=0;e.chao=true;e.golpe=0;e.recarga=0}
   const d=t-m.ht;
-  if(net.off===undefined||d<net.off)net.off=d;else net.off+=(d-net.off)*.01;
+  if(net.off===undefined||Math.abs(d-net.off)>500)net.off=d; // 1ª vez ou relógio fora de sincronia: ressincroniza
+  else if(d<net.off)net.off-=Math.min(net.off-d,.6); // pacote veio mais cedo: ajusta devagar (antes pulava na hora e o oponente teleportava)
+  else net.off+=(d-net.off)*.01;
   net.jit=(net.jit||0)*.95+Math.abs(d-net.off)*.05;
   net.delay=Math.max(50,Math.min(200,40+net.jit*2.5));
   const buf=net.buf||(net.buf=[]);
@@ -1813,7 +1845,8 @@ function atualizarGuest(){
   if(a){
     let bx,by,u=0;
     if(b){
-      const salto=Math.hypot(b.b[0]-a.b[0],b.b[1]-a.b[1])>60||b.p.some((q,k)=>k!==net.role&&a.p[k]&&Math.hypot(q[0]-a.p[k][0],q[1]-a.p[k][1])>60);
+      const lim=45+Math.max(0,b.ht-a.ht)*.3;
+      const salto=Math.hypot(b.b[0]-a.b[0],b.b[1]-a.b[1])>60||b.p.some((q,k)=>k!==net.role&&a.p[k]&&Math.hypot(q[0]-a.p[k][0],q[1]-a.p[k][1])>lim);
       u=salto?0:Math.max(0,Math.min(1,(rt-a.ht)/((b.ht-a.ht)||1)));
       
       bx=a.b[0]+(b.b[0]-a.b[0])*u;by=a.b[1]+(b.b[1]-a.b[1])*u;
@@ -1821,7 +1854,19 @@ function atualizarGuest(){
       const f=Math.max(0,Math.min(12,(rt-a.ht)/16.67)); // faltou dado: a bola segue no embalo por até ~0,2 s
       bx=a.b[0]+a.b[3]*f;by=a.b[1]+a.b[4]*f;
     }
-    p.forEach((j,k)=>{if(k===net.role||!a.p[k])return;const c=b&&b.p[k];j.x=c?a.p[k][0]+(c[0]-a.p[k][0])*u:a.p[k][0];j.y=c?a.p[k][1]+(c[1]-a.p[k][1])*u:a.p[k][1]});
+    p.forEach((j,k)=>{
+      if(k===net.role||!a.p[k])return;
+      const q=a.p[k],c=b&&b.p[k];let tx,ty;
+      if(c){tx=q[0]+(c[0]-q[0])*u;ty=q[1]+(c[1]-q[1])*u}
+      else{ // faltou dado: o boneco segue no embalo por até ~0,15 s (antes ficava parado e depois pulava)
+        const f=Math.max(0,Math.min(9,(rt-a.ht)/16.67));
+        tx=Math.max(8,Math.min(472,q[0]+(q[11]||0)*f));
+        ty=q[4]?q[1]:Math.min(CHAO,q[1]+q[5]*f+.09*f*f);
+      }
+      const ex=tx-j.x,ey=ty-j.y;
+      if(Math.hypot(ex,ey)>60||j.suav===undefined){j.x=tx;j.y=ty}else{j.x+=ex*.4;j.y+=ey*.4} // suaviza o resto do erro
+      j.suav=1;
+    });
     if(Math.hypot(bx-bola.x,by-bola.y)>60)rastro=[];
     bola.x=bx;bola.y=by;
     if(!espera){rastro.push([bola.x,bola.y]);if(rastro.length>16)rastro.shift()}
@@ -1869,6 +1914,100 @@ if(!dados.conta&&!dados.convidado)abrirLogin(false);
 entrarRank();
 document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=IC(e.dataset.ic));
 requestAnimationFrame(loop);
+</script>
+<script>
+// ---------- chat global da tela inicial ----------
+(()=>{
+const lista=$('chatLista'),entrada=$('chatIn'),painel=$('chat'),btn=$('verChat');
+let ws=null,tPing=0,tRec=0,tent=0,tErro=0,aberto=false,naoLidas=0,ultimoId=0,primeira=true,connUid='',connNome='';
+const menuVisivel=()=>getComputedStyle($('menu')).display!=='none';
+const querOnline=()=>!document.hidden&&menuVisivel();
+
+function previa(txt){$('chatPrev').textContent=txt}
+function badge(){btn.classList.toggle('novo',naoLidas>0);$('chatBadge').textContent=naoLidas>9?'9+':naoLidas}
+function noFim(){lista.scrollTop=lista.scrollHeight}
+function sis(txt){const d=document.createElement('div');d.className='cm sis';d.textContent=txt;lista.append(d);noFim()}
+function aviso(txt,ms){const e=$('chatEstado');e.textContent=txt;clearTimeout(tErro);if(ms)tErro=setTimeout(()=>{e.textContent=''},ms)}
+
+function bolha(m){
+  const eu=m.u===dados.uid,d=document.createElement('div');
+  d.className='cm'+(eu?' eu':'');
+  const b=document.createElement('b'),k=patenteDe(m.pr|0);
+  b.textContent=eu?'Você':m.n;b.style.color=PATENTES[k].c[0];b.dataset.u=m.u;b.title=PATENTES[k].n;
+  const t=document.createElement('span');t.textContent=m.x;
+  d.append(b,t);return d;
+}
+function add(m,vivo){
+  if(m.id<=ultimoId)return;
+  ultimoId=m.id;
+  const vz=lista.querySelector('.sis');if(vz)vz.remove();
+  lista.append(bolha(m));
+  while(lista.children.length>120)lista.firstChild.remove();
+  const eu=m.u===dados.uid;
+  previa((eu?'Você':m.n)+': '+m.x);
+  if(vivo&&!aberto&&!eu){naoLidas++;badge()}
+  if(aberto){const perto=lista.scrollHeight-lista.scrollTop-lista.clientHeight<120;if(perto||eu)noFim()}
+}
+
+function receber(ev){
+  if(ev.data==='pong')return;
+  let m;try{m=JSON.parse(ev.data)}catch(e){return}
+  if(m.t==='h'){
+    // ao (re)conectar o servidor manda o histórico; só conta como novidade o que chegou depois da última vez
+    const antigo=ultimoId,vistos=primeira?0:m.l.filter(x=>x.id>antigo&&x.u!==dados.uid).length;
+    lista.innerHTML='';ultimoId=0;
+    m.l.forEach(x=>add(x,false));
+    if(!m.l.length){sis('Ninguém falou ainda. Seja o primeiro!');previa('seja o primeiro a falar')}
+    if(!aberto&&vistos){naoLidas+=vistos;badge()}
+    primeira=false;$('chatOn').textContent=m.on+(m.on===1?' jogador online':' jogadores online');noFim();
+  }else if(m.t==='m'){add(m,true)}
+  else if(m.t==='on'){$('chatOn').textContent=m.n+(m.n===1?' jogador online':' jogadores online')}
+  else if(m.t==='err'){aviso({rapido:'Calma! Espere um instante para mandar outra.',repetida:'Você já mandou essa mensagem.',link:'Links não são permitidos no chat.'}[m.e]||'Não foi possível enviar.',3000)}
+}
+
+async function conectar(){
+  if(ws||!querOnline())return;
+  if(!rk.ok){ws=1;const ok=await entrarRank();ws=null;if(!ok)return agenda()} // precisa estar registrado no servidor
+  if(ws||!querOnline())return;
+  let s;try{s=new WebSocket(WSB+'/ws/chat?uid='+dados.uid+'&tok='+dados.tok)}catch(e){return agenda()}
+  ws=s;connUid=dados.uid;connNome=dados.nome;
+  s.onopen=()=>{tent=0;$('chatEstado').textContent='';clearInterval(tPing);tPing=setInterval(()=>{try{s.send('ping')}catch(e){}},25000)};
+  s.onmessage=receber;
+  s.onclose=()=>{clearInterval(tPing);if(ws===s){ws=null;$('chatOn').textContent='sem conexão';agenda()}};
+  s.onerror=()=>{try{s.close()}catch(e){}};
+}
+function agenda(){clearTimeout(tRec);if(!querOnline())return;tRec=setTimeout(conectar,Math.min(30000,1500*2**Math.min(tent++,5)))}
+function desconectar(){clearTimeout(tRec);clearInterval(tPing);const s=ws;ws=null;if(s&&s!==1){try{s.close(1000)}catch(e){}}}
+function sincroniza(){if(querOnline())conectar();else desconectar()}
+
+function enviar(){
+  const x=entrada.value.replace(/\s+/g,' ').trim();
+  if(!x)return;
+  if(!ws||ws===1||ws.readyState!==1){aviso('Sem conexão com o chat. Tentando de novo…',3000);sincroniza();return}
+  ws.send(JSON.stringify({t:'m',x}));entrada.value='';entrada.focus();
+}
+
+btn.onclick=()=>{
+  aberto=true;naoLidas=0;badge();painel.style.display='flex';
+  if(ws&&ws!==1&&(connUid!==dados.uid||connNome!==dados.nome)){desconectar();primeira=true}
+  sincroniza();ajusta();noFim();
+};
+$('voltarChat').onclick=()=>{aberto=false;entrada.blur();painel.style.display='none'};
+$('chatEnv').onclick=enviar;
+entrada.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();enviar()}});
+lista.addEventListener('click',e=>{const u=e.target.dataset&&e.target.dataset.u;if(u)abrirPerfil(u)});
+
+// teclado do celular: o painel acompanha a área visível
+function ajusta(){const v=window.visualViewport;if(!v||!aberto)return;painel.style.height=v.height+'px';painel.style.top=v.offsetTop+'px';noFim()}
+if(window.visualViewport){visualViewport.addEventListener('resize',ajusta);visualViewport.addEventListener('scroll',ajusta)}
+$('voltarChat').addEventListener('click',()=>{painel.style.height='';painel.style.top=''});
+
+// só fica conectado enquanto o menu está na tela (durante a partida a conexão fecha)
+new MutationObserver(sincroniza).observe($('menu'),{attributes:true,attributeFilter:['style','class']});
+document.addEventListener('visibilitychange',sincroniza);
+addEventListener('online',sincroniza);
+sincroniza();
+})();
 </script>
 </body>
 </html>

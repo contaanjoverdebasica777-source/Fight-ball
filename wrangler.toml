@@ -16,6 +16,10 @@ class_name = "Room"
 name = "RANK"
 class_name = "Rank"
 
+[[durable_objects.bindings]]
+name = "CHAT"
+class_name = "Chat"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Lobby", "Room"]
@@ -23,3 +27,7 @@ new_sqlite_classes = ["Lobby", "Room"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Rank"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Chat"]

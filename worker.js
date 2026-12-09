@@ -1,6 +1,7 @@
 // Rebate Pixel - servidor online (Cloudflare Worker + Durable Objects)
 // /ws/queue      -> Lobby (fila de busca de partida)
 // /ws/room/<id>  -> Room (sala de uma partida, repassa mensagens entre os 2 jogadores)
+// /ws/chat        -> Chat (chat global da tela inicial; usa hibernação, então não gasta enquanto ninguém fala)
 // /api/rank/*    -> Rank (ranking REAL: PR de cada jogador guardado aqui, só o servidor altera)
 // qualquer outra rota -> o proprio jogo (index.html)
 import page from './index.html';
@@ -21,6 +22,10 @@ export default {
     if (u.pathname === '/ws/queue') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('use WebSocket', { status: 426 });
       return env.LOBBY.get(env.LOBBY.idFromName('global'), { locationHint: 'sam' }).fetch(req);
+    }
+    if (u.pathname === '/ws/chat') {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('use WebSocket', { status: 426 });
+      return env.CHAT.get(env.CHAT.idFromName('global'), { locationHint: 'sam' }).fetch(req);
     }
     if (u.pathname.startsWith('/ws/room/')) {
       const id = u.pathname.split('/')[3] || '';
@@ -166,6 +171,59 @@ export class Room {
   }
 }
 
+// ---------- chat global: uma sala só, com hibernação (o objeto dorme entre uma mensagem e outra) ----------
+const CHAT_MAX_TXT = 140;   // tamanho máximo de uma mensagem
+const CHAT_HIST = 60;       // quantas mensagens ficam guardadas
+const CHAT_ENVIA = 40;      // quantas o jogador recebe ao entrar
+const CHAT_GAP = 1200;      // intervalo mínimo entre duas mensagens do mesmo jogador (ms)
+const CHAT_RAJADA = 5;      // no máx. isso de mensagens a cada 15 s
+const limpaChat = (v) => String(v || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_TXT);
+const temLink = (t) => /(https?:|www\.|\b[a-z0-9-]{2,}\.(com|net|org|br|io|gg|xyz|ly|me|tv|co|app|link|info)\b|discord\.gg)/i.test(t.replace(/\s*[.,]\s*/g, '.').replace(/\s+/g, ''));
+
+export class Chat {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.env = env; this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS msg (id INTEGER PRIMARY KEY AUTOINCREMENT, u TEXT NOT NULL, n TEXT NOT NULL, pr INTEGER NOT NULL, x TEXT NOT NULL, t INTEGER NOT NULL)');
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // o ping do celular não acorda o objeto
+  }
+  async fetch(req) {
+    const u = new URL(req.url);
+    const uid = u.searchParams.get('uid') || '', tok = u.searchParams.get('tok') || '';
+    if (!/^[0-9a-f]{16}$/.test(uid) || !/^[0-9a-f]{32}$/.test(tok)) return new Response('id', { status: 400 });
+    let q = null;
+    try { q = await (await rankStub(this.env).fetch('https://rank/interno/quem', { method: 'POST', body: J({ uid, tok }) })).json(); } catch {}
+    if (!q || !q.ok) return new Response('auth', { status: 403 }); // só quem já está registrado no ranking (convidado também) entra
+    const [cli, srv] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(srv);
+    srv.serializeAttachment({ uid: q.uid, n: q.nome, pr: q.pr | 0, ts: [], h: '' });
+    const hist = this.sql.exec('SELECT id, u, n, pr, x, t FROM (SELECT * FROM msg ORDER BY id DESC LIMIT ?) ORDER BY id ASC', CHAT_ENVIA).toArray();
+    srv.send(J({ t: 'h', l: hist.map((r) => ({ id: r.id, u: r.u, n: r.n, pr: r.pr, x: r.x, ts: r.t })), on: this.online(null) }));
+    this.avisaOnline(srv, null);
+    return new Response(null, { status: 101, webSocket: cli });
+  }
+  online(fora) { const s = new Set(); for (const w of this.ctx.getWebSockets()) { if (w === fora) continue; const a = w.deserializeAttachment(); if (a && a.uid) s.add(a.uid); } return s.size; }
+  avisaOnline(pular, fora) { const n = this.online(fora), msg = J({ t: 'on', n }); for (const w of this.ctx.getWebSockets()) { if (w === pular) continue; try { w.send(msg); } catch {} } }
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string' || raw.length > 600) return;
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || m.t !== 'm') return;
+    const a = ws.deserializeAttachment(); if (!a || !a.uid) return;
+    const x = limpaChat(m.x); if (!x) return;
+    const agora = Date.now(), ts = (a.ts || []).filter((v) => agora - v < 15000);
+    const erro = (e) => { try { ws.send(J({ t: 'err', e })); } catch {} };
+    if ((ts.length && agora - ts[ts.length - 1] < CHAT_GAP) || ts.length >= CHAT_RAJADA) return erro('rapido');
+    if (a.h && a.h === x.toLowerCase()) return erro('repetida');
+    if (temLink(x)) return erro('link');
+    ts.push(agora); a.ts = ts; a.h = x.toLowerCase(); ws.serializeAttachment(a);
+    const id = this.sql.exec('INSERT INTO msg (u, n, pr, x, t) VALUES (?, ?, ?, ?, ?) RETURNING id', a.uid, a.n, a.pr, x, agora).one().id;
+    this.sql.exec('DELETE FROM msg WHERE id <= ?', id - CHAT_HIST);
+    const out = J({ t: 'm', id, u: a.uid, n: a.n, pr: a.pr, x, ts: agora });
+    for (const w of this.ctx.getWebSockets()) { try { w.send(out); } catch {} }
+  }
+  async webSocketClose(ws) { try { ws.close(1000, 'ok'); } catch {} this.avisaOnline(ws, ws); }
+  async webSocketError(ws) { this.avisaOnline(ws, ws); }
+}
+
 // ---------- ranking real: um registro por jogador, PR só muda por aqui ----------
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const nomeOk = (n) => String(n || '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
@@ -240,6 +298,7 @@ export class Rank {
     if (path === '/top') return this.top(b);
     if (path === '/bonus') return this.bonus(b);
     if (path === '/interno/resultado') return this.resultado(b);
+    if (path === '/interno/quem') { const j = await this.auth(b.uid, b.tok); return j ? R({ ok: true, uid: j.uid, nome: j.nome, pr: j.pr }) : R({ ok: false }, 403); } // usado pelo Chat para saber quem é o jogador
     return R({ ok: false }, 404);
   }
 
